@@ -1,0 +1,253 @@
+import { NextResponse } from "next/server";
+import { getSession } from "@/lib/auth";
+import {
+  bulkUpdateJars,
+  clearSamples,
+  createGroup,
+  deleteGroup,
+  deleteJar,
+  findJarBySerial,
+  getShopState,
+  insertTicket,
+  today,
+  uid,
+  upsertJar,
+} from "@/lib/shop";
+import { HOME_TABS, NEXT_TAB, type HomeTab, type Jar, type Ticket } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+async function requireSession() {
+  const session = await getSession();
+  if (!session) return null;
+  return session;
+}
+
+export async function GET() {
+  try {
+    const session = await requireSession();
+    if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+    const state = await getShopState();
+    return NextResponse.json(state, {
+      headers: { "cache-control": "private, no-store" },
+    });
+  } catch (error) {
+    console.error(error);
+    return NextResponse.json({ error: "Failed to load shop" }, { status: 500 });
+  }
+}
+
+type ActionBody = {
+  action: string;
+  [key: string]: unknown;
+};
+
+export async function POST(request: Request) {
+  try {
+    const session = await requireSession();
+    if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+
+    const body = (await request.json()) as ActionBody;
+    const action = body.action;
+
+    if (action === "create_asset") {
+      if (session.role !== "admin") {
+        return NextResponse.json({ error: "Admin only" }, { status: 403 });
+      }
+      const serial = String(body.serial || "")
+        .trim()
+        .toUpperCase();
+      if (!serial) return NextResponse.json({ error: "Serial required" }, { status: 400 });
+      const existing = await findJarBySerial(serial);
+      if (existing) {
+        return NextResponse.json({ error: "A# already on register" }, { status: 409 });
+      }
+      const jar: Jar = {
+        id: uid("jar"),
+        serial,
+        jarType: String(body.jarType || "Drilling"),
+        mechanism: String(body.mechanism || "Hydraulic"),
+        customer: String(body.customer || "—"),
+        status: "DIRTY incoming",
+        location: String(body.location || ""),
+        bay: String(body.bay || ""),
+        receivedAt: today(),
+      };
+      await upsertJar(jar);
+      return NextResponse.json({ ok: true, jar, state: await getShopState() });
+    }
+
+    if (action === "check_in") {
+      const serial = String(body.serial || "")
+        .trim()
+        .toUpperCase();
+      const bay = String(body.bay || "").trim();
+      const location = String(body.location || "");
+      if (!serial || !bay) {
+        return NextResponse.json({ error: "Serial and bay required" }, { status: 400 });
+      }
+      const existing = await findJarBySerial(serial);
+      if (!existing) {
+        return NextResponse.json({ error: "A# not on register" }, { status: 404 });
+      }
+      await upsertJar({ ...existing, bay, location, receivedAt: existing.receivedAt || today() });
+      return NextResponse.json({ ok: true, state: await getShopState() });
+    }
+
+    if (action === "save_ticket") {
+      const serial = String(body.serial || "")
+        .trim()
+        .toUpperCase();
+      const direction = body.direction === "Outgoing" ? "Outgoing" : "Incoming";
+      const condition = body.condition === "Clean" ? "Clean" : "Dirty";
+      const location = String(body.location || "");
+      const bay = String(body.bay || "").trim();
+      const notes = String(body.notes || "").trim();
+      const photoId = body.photoId ? String(body.photoId) : null;
+      const actorName = session.name;
+      if (!serial) return NextResponse.json({ error: "Serial required" }, { status: 400 });
+      if (direction === "Outgoing" && condition !== "Clean") {
+        return NextResponse.json({ error: "Outgoing must be Clean" }, { status: 400 });
+      }
+
+      const existing = await findJarBySerial(serial);
+      let jarId = "";
+      const nextStatus: HomeTab | "OUT" =
+        direction === "Outgoing"
+          ? "OUT"
+          : condition === "Dirty"
+            ? "DIRTY incoming"
+            : "NEED INSPECTION";
+
+      if (nextStatus === "OUT") {
+        if (existing) {
+          jarId = existing.id;
+          await deleteJar(existing.id);
+        } else {
+          jarId = uid("jar");
+        }
+      } else if (existing) {
+        jarId = existing.id;
+        await upsertJar({
+          ...existing,
+          status: nextStatus,
+          location,
+          bay: bay || existing.bay,
+          receivedAt: today(),
+        });
+      } else if (session.role !== "admin") {
+        return NextResponse.json(
+          { error: "A# not on register. Ask Admin to add asset first." },
+          { status: 403 },
+        );
+      } else {
+        jarId = uid("jar");
+        await upsertJar({
+          id: jarId,
+          serial,
+          jarType: "Drilling",
+          mechanism: "Hydraulic",
+          customer: notes || "Ticket intake",
+          status: nextStatus,
+          location,
+          bay,
+          receivedAt: today(),
+        });
+      }
+
+      const ticket: Ticket = {
+        id: uid("tk"),
+        serial,
+        direction,
+        condition,
+        location,
+        notes: [bay ? `Bay: ${bay}` : "", notes].filter(Boolean).join(" · "),
+        createdAt: today(),
+        createdBy: actorName,
+        jarId,
+        photoId,
+      };
+      await insertTicket(ticket);
+      return NextResponse.json({
+        ok: true,
+        ticket,
+        nextStatus,
+        state: await getShopState(),
+      });
+    }
+
+    if (action === "move_jars") {
+      const ids = Array.isArray(body.ids) ? (body.ids as string[]) : [];
+      const status = String(body.status || "") as HomeTab;
+      if (!ids.length || !(HOME_TABS as string[]).includes(status)) {
+        return NextResponse.json({ error: "Bad request" }, { status: 400 });
+      }
+      await bulkUpdateJars(ids, { status });
+      return NextResponse.json({ ok: true, state: await getShopState() });
+    }
+
+    if (action === "advance_jars") {
+      const ids = Array.isArray(body.ids) ? (body.ids as string[]) : [];
+      if (!ids.length) return NextResponse.json({ error: "No jars" }, { status: 400 });
+      const state = await getShopState();
+      const byId = new Map(state.jars.map((j) => [j.id, j]));
+      for (const id of ids) {
+        const j = byId.get(id);
+        if (!j) continue;
+        const next = NEXT_TAB[j.status];
+        if (next) await bulkUpdateJars([id], { status: next });
+      }
+      return NextResponse.json({ ok: true, state: await getShopState() });
+    }
+
+    if (action === "set_bay") {
+      const ids = Array.isArray(body.ids) ? (body.ids as string[]) : [];
+      const bay = String(body.bay || "").trim();
+      if (!ids.length || !bay) {
+        return NextResponse.json({ error: "Bay and jars required" }, { status: 400 });
+      }
+      await bulkUpdateJars(ids, { bay });
+      return NextResponse.json({ ok: true, state: await getShopState() });
+    }
+
+    if (action === "save_group") {
+      const name = String(body.name || "").trim();
+      const jarIds = Array.isArray(body.jarIds) ? (body.jarIds as string[]) : [];
+      if (!name || !jarIds.length) {
+        return NextResponse.json({ error: "Name and jars required" }, { status: 400 });
+      }
+      const group = await createGroup(name, jarIds);
+      return NextResponse.json({ ok: true, group, state: await getShopState() });
+    }
+
+    if (action === "delete_group") {
+      const id = String(body.id || "");
+      if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
+      await deleteGroup(id);
+      return NextResponse.json({ ok: true, state: await getShopState() });
+    }
+
+    if (action === "clear_samples") {
+      if (session.role !== "admin") {
+        return NextResponse.json({ error: "Admin only" }, { status: 403 });
+      }
+      await clearSamples();
+      return NextResponse.json({ ok: true, state: await getShopState() });
+    }
+
+    if (action === "update_jar_status") {
+      const id = String(body.id || "");
+      const status = String(body.status || "") as HomeTab;
+      if (!id || !(HOME_TABS as string[]).includes(status)) {
+        return NextResponse.json({ error: "Bad request" }, { status: 400 });
+      }
+      await bulkUpdateJars([id], { status });
+      return NextResponse.json({ ok: true, state: await getShopState() });
+    }
+
+    return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+  } catch (error) {
+    console.error(error);
+    return NextResponse.json({ error: "Shop action failed" }, { status: 500 });
+  }
+}
