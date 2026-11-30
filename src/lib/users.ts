@@ -7,19 +7,38 @@ export type ShopUser = {
   role: Role;
 };
 
-/** Server-only shop roster. PINs never ship to the browser. */
-export const SHOP_USERS: ShopUser[] = [
-  { id: "jacob", name: "Jacob Aaron Strand", pin: "1333", role: "admin" },
-  { id: "joel", name: "Joel Strand", pin: "0711", role: "tech" },
-];
-
 export type SessionUser = {
   id: string;
   name: string;
   role: Role;
 };
 
+function pinFromEnv(name: string, sampleFallback: string): string {
+  const fromEnv = process.env[name]?.trim();
+  if (fromEnv) return fromEnv.replace(/\D/g, "").slice(0, 4);
+  // Sample shop PINs for local preview; hosted app should set JARTEC_PIN_* secrets.
+  return sampleFallback;
+}
+
+/** Server-only shop roster. PINs never ship to the browser bundle. */
+export function getShopUsers(): ShopUser[] {
+  return [
+    {
+      id: "jacob",
+      name: "Jacob Aaron Strand",
+      pin: pinFromEnv("JARTEC_PIN_ADMIN", "1333"),
+      role: "admin",
+    },
+    {
+      id: "joel",
+      name: "Joel Strand",
+      pin: pinFromEnv("JARTEC_PIN_TECH", "0711"),
+      role: "tech",
+    },
+  ];
+}
+
 export function findUserByPin(pin: string): ShopUser | undefined {
   const cleaned = pin.replace(/\D/g, "").slice(0, 4);
-  return SHOP_USERS.find((u) => u.pin === cleaned);
+  return getShopUsers().find((u) => u.pin === cleaned);
 }
