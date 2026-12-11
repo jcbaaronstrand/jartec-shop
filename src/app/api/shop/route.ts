@@ -77,23 +77,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, jar, state: await getShopState() });
     }
 
-    if (action === "check_in") {
-      const serial = String(body.serial || "")
-        .trim()
-        .toUpperCase();
-      const bay = String(body.bay || "").trim();
-      const location = String(body.location || "");
-      if (!serial || !bay) {
-        return NextResponse.json({ error: "Serial and bay required" }, { status: 400 });
-      }
-      const existing = await findJarBySerial(serial);
-      if (!existing) {
-        return NextResponse.json({ error: "A# not on register" }, { status: 404 });
-      }
-      await upsertJar({ ...existing, bay, location, receivedAt: existing.receivedAt || today() });
-      return NextResponse.json({ ok: true, state: await getShopState() });
-    }
-
     if (action === "save_ticket") {
       const serial = String(body.serial || "")
         .trim()

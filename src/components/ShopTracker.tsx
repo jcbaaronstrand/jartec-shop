@@ -41,7 +41,7 @@ export default function ShopTracker() {
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [screen, setScreen] = useState<"home" | "ticket" | "asset" | "checkin">("home");
+  const [screen, setScreen] = useState<"home" | "ticket" | "asset">("home");
 
   const [ticketDir, setTicketDir] = useState<TicketDirection>("Incoming");
   const [ticketCond, setTicketCond] = useState<TicketCondition>("Dirty");
@@ -54,9 +54,6 @@ export default function ShopTracker() {
   const [assetSerial, setAssetSerial] = useState("");
   const [assetBay, setAssetBay] = useState("");
   const [assetLoc, setAssetLoc] = useState<string>(LOCATIONS[0]);
-  const [checkSerial, setCheckSerial] = useState("");
-  const [checkBay, setCheckBay] = useState("");
-  const [checkLoc, setCheckLoc] = useState<string>(LOCATIONS[0]);
   const [bulkBay, setBulkBay] = useState("");
   const [groupName, setGroupName] = useState("");
 
@@ -282,9 +279,6 @@ export default function ShopTracker() {
       <section className="actions">
         <button type="button" onClick={() => setScreen("ticket")}>
           New ticket
-        </button>
-        <button type="button" onClick={() => setScreen("checkin")}>
-          Check in
         </button>
         {user.role === "admin" ? (
           <button type="button" onClick={() => setScreen("asset")}>
@@ -552,50 +546,6 @@ export default function ShopTracker() {
                   }}
                 >
                   Save ticket
-                </button>
-              </>
-            ) : null}
-
-            {screen === "checkin" ? (
-              <>
-                <h2>Check into bay</h2>
-                <label>
-                  A# (must exist)
-                  <input
-                    value={checkSerial}
-                    onChange={(e) => setCheckSerial(e.target.value.toUpperCase())}
-                  />
-                </label>
-                <label>
-                  Location
-                  <select value={checkLoc} onChange={(e) => setCheckLoc(e.target.value)}>
-                    {LOCATIONS.map((l) => (
-                      <option key={l}>{l}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Bay / stand
-                  <input value={checkBay} onChange={(e) => setCheckBay(e.target.value)} />
-                </label>
-                <button
-                  type="button"
-                  disabled={busy || !checkSerial.trim() || !checkBay.trim()}
-                  onClick={async () => {
-                    const ok = await runAction({
-                      action: "check_in",
-                      serial: checkSerial.trim(),
-                      bay: checkBay.trim(),
-                      location: checkLoc,
-                    });
-                    if (ok) {
-                      setCheckSerial("");
-                      setCheckBay("");
-                      setScreen("home");
-                    }
-                  }}
-                >
-                  Check in
                 </button>
               </>
             ) : null}
