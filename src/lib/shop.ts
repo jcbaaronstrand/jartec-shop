@@ -112,6 +112,13 @@ async function ensureSchema() {
   await sql(`alter table tickets add column if not exists job_number text not null default ''`);
   await sql(`alter table tickets add column if not exists return_expected date`);
   await sql(`
+    create table if not exists app_settings (
+      key text primary key,
+      value text not null,
+      updated_at timestamptz not null default now()
+    )
+  `);
+  await sql(`
     create table if not exists audit_log (
       id text primary key,
       at timestamptz not null default now(),

@@ -16,7 +16,8 @@
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "unpdf": "^3.0.0"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",

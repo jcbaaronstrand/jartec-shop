@@ -288,16 +288,14 @@ export function parseNovPdfText(text: string): NovParseResult | null {
 
 export function novResultToFormFields(result: NovParseResult): Record<string, string> {
   if (result.kind === "hydraulic_test") {
-    const { kind: _k, ...rest } = result;
+    const { kind, ...rest } = result;
+    void kind;
     return { ...rest };
   }
-  const { kind: _k, connections, ...rest } = result;
+  const { kind, connections, ...rest } = result;
+  void kind;
   return {
     ...rest,
-    connectionsJson: JSON.stringify(
-      connections.length
-        ? connections
-        : [],
-    ),
+    connectionsJson: JSON.stringify(connections.length ? connections : []),
   };
 }

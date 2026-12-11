@@ -94,7 +94,7 @@ export default function ShopTracker() {
   const [ticketReturn, setTicketReturn] = useState("");
   const [handoffDraft, setHandoffDraft] = useState("");
   const [formKind, setFormKind] = useState<FormKind>("torque_log");
-  const [formJarId, setFormJarId] = useState("");
+  const [, setFormJarId] = useState("");
   const [formFields, setFormFields] = useState<Record<string, string>>(defaultFormFields("torque_log"));
   const [detailJarId, setDetailJarId] = useState<string | null>(null);
 
@@ -172,7 +172,7 @@ export default function ShopTracker() {
 
   const visibleJars = useMemo(() => {
     const q = search.trim().toUpperCase();
-    let list = scopedJars;
+    const list = scopedJars;
     if (q) {
       return list.filter(
         (j) =>

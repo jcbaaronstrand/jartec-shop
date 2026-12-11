@@ -48,7 +48,7 @@ export async function POST(request: Request) {
         /* ignore */
       }
       const res = NextResponse.json({ ok: true, user });
-      res.cookies.set(SESSION_COOKIE, createSessionToken(user), sessionCookieOptions());
+      res.cookies.set(SESSION_COOKIE, await createSessionToken(user), sessionCookieOptions());
       return res;
     }
 
@@ -90,7 +90,7 @@ export async function POST(request: Request) {
       /* ignore */
     }
     const res = NextResponse.json({ ok: true, user });
-    res.cookies.set(SESSION_COOKIE, createSessionToken(user), sessionCookieOptions());
+    res.cookies.set(SESSION_COOKIE, await createSessionToken(user), sessionCookieOptions());
     return res;
   } catch (error) {
     console.error(error);

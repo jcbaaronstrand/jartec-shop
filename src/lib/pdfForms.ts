@@ -87,7 +87,7 @@ async function generateJarTestReportPdf(opts: {
   createdBy: string;
   brand: PdfBrand;
 }): Promise<Buffer> {
-  const template = await loadTemplateBytes("hydraulic_test");
+  const hasJarTemplate = Boolean(await loadTemplateBytes("hydraulic_test"));
   const f = opts.fields;
   const serial = f.toolSerial || opts.tool.serial;
   const job = f.jobNo || opts.tool.jobNumber || "";
@@ -169,7 +169,9 @@ async function generateJarTestReportPdf(opts: {
   page.drawText(
     opts.brand === "yellowjacket"
       ? `Prepared by JARTEC · ${HOME_SHOP} · ${opts.createdBy}`
-      : "Source layout: NOV LM2 Jar Test Report",
+      : hasJarTemplate
+        ? "Source layout: NOV LM2 Jar Test Report"
+        : `Prepared in JARTEC Jar Tracker · ${opts.createdBy}`,
     {
       x: 36,
       y: 48,

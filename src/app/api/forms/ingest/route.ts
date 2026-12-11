@@ -1,7 +1,3 @@
-import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { unlinkSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { FORM_LABELS, defaultFormFields } from "@/lib/forms";
@@ -23,26 +19,12 @@ import { HOME_SHOP } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-function extractPdfText(bytes: Buffer): string {
-  const tmp = path.join("/tmp", `nov_${randomBytes(8).toString("hex")}.pdf`);
-  writeFileSync(tmp, bytes);
-  try {
-    const script = path.join(process.cwd(), "scripts", "extract-pdf-text.py");
-    const result = spawnSync("python3", [script, tmp], {
-      encoding: "utf8",
-      maxBuffer: 8 * 1024 * 1024,
-    });
-    if (result.status !== 0) {
-      throw new Error(result.stderr || "PDF text extract failed");
-    }
-    return result.stdout || "";
-  } finally {
-    try {
-      unlinkSync(tmp);
-    } catch {
-      /* ignore */
-    }
-  }
+async function extractPdfText(bytes: Buffer): Promise<string> {
+  const { extractText, getDocumentProxy } = await import("unpdf");
+  const pdf = await getDocumentProxy(new Uint8Array(bytes));
+  const { text } = await extractText(pdf, { mergePages: true });
+  if (Array.isArray(text)) return text.join("\n");
+  return String(text || "");
 }
 
 export async function POST(request: Request) {
@@ -69,7 +51,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "PDF too large (max ~12MB)" }, { status: 413 });
     }
 
-    const text = extractPdfText(bytes);
+    const text = await extractPdfText(bytes);
     const parsed = parseNovPdfText(text);
     if (!parsed) {
       return NextResponse.json(
