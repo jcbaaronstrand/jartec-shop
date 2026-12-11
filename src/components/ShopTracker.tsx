@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   HOME_TABS,
   LOCATIONS,
@@ -57,6 +57,7 @@ export default function ShopTracker() {
   const [assetLoc, setAssetLoc] = useState<string>(LOCATIONS[0]);
   const [bulkBay, setBulkBay] = useState("");
   const [groupName, setGroupName] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => {
     const next = await apiJson<ShopState>("/api/shop");
@@ -257,30 +258,56 @@ export default function ShopTracker() {
     );
   }
 
+  const tabShort: Record<HomeTab, string> = {
+    "Dirty incoming": "Dirty",
+    Inspection: "Inspect",
+    "Build/redress": "Build",
+    "Test & quality": "Test",
+    "Redressed/field ready": "Ready",
+  };
+
   return (
     <main className="shell">
-      <header className="top">
+      <header className="app-bar">
         <div>
           <p className="brand">JARTEC</p>
-          <h1>Jar Tracker</h1>
           <p className="muted">
-            {user.name} · {user.role === "admin" ? "Admin" : "Tech"} · shared shop data
+            {user.name.split(" ")[0]} · {user.role === "admin" ? "Admin" : "Tech"}
           </p>
         </div>
-        <button type="button" className="ghost" onClick={() => void signOut()}>
-          Sign out
-        </button>
+        <div className="app-bar-actions">
+          {user.role === "admin" ? (
+            <button type="button" className="ghost desk-only" onClick={() => setScreen("asset")}>
+              Asset
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="ghost desk-only"
+            onClick={() => void refresh()}
+            disabled={busy}
+          >
+            Sync
+          </button>
+          <button type="button" className="ghost" onClick={() => void signOut()}>
+            Out
+          </button>
+        </div>
       </header>
 
       <div className="search-row">
         <input
+          ref={searchRef}
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
             setGroupFilter(null);
           }}
-          placeholder="Search A# / customer / bay"
+          placeholder="Find A# / customer / bay"
           aria-label="Search A numbers"
+          enterKeyHint="search"
+          autoCapitalize="characters"
+          autoCorrect="off"
         />
       </div>
 
@@ -297,25 +324,11 @@ export default function ShopTracker() {
               setSelected(new Set());
             }}
           >
-            <span>{t}</span>
+            <span>{tabShort[t]}</span>
             <strong>{counts[t] || 0}</strong>
           </button>
         ))}
       </nav>
-
-      <section className="actions">
-        <button type="button" onClick={() => setScreen("ticket")}>
-          New ticket
-        </button>
-        {user.role === "admin" ? (
-          <button type="button" onClick={() => setScreen("asset")}>
-            New asset
-          </button>
-        ) : null}
-        <button type="button" className="ghost" onClick={() => void refresh()} disabled={busy}>
-          Refresh
-        </button>
-      </section>
 
       {state.groups.length > 0 ? (
         <section className="groups">
@@ -463,6 +476,61 @@ export default function ShopTracker() {
           </button>
         </section>
       ) : null}
+
+      <nav className="quick-access" aria-label="Quick access">
+        <button
+          type="button"
+          onClick={() => {
+            setScreen("home");
+            setSearch("");
+            setGroupFilter(null);
+            setSelected(new Set());
+            setTab("Dirty incoming");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+        >
+          <strong>Home</strong>
+          <span>Queue</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setScreen("home");
+            searchRef.current?.focus();
+            searchRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+          }}
+        >
+          <strong>Find</strong>
+          <span>A#</span>
+        </button>
+        <button type="button" className="primary" onClick={() => setScreen("ticket")}>
+          <strong>Ticket</strong>
+          <span>New</span>
+        </button>
+        <button
+          type="button"
+          disabled={busy || selected.size === 0}
+          onClick={() => void runAction({ action: "advance_jars", ids: [...selected] })}
+        >
+          <strong>Advance</strong>
+          <span>{selected.size ? `${selected.size}` : "—"}</span>
+        </button>
+        <button
+          type="button"
+          className={tab === "Redressed/field ready" && !groupFilter && !search ? "on" : ""}
+          onClick={() => {
+            setScreen("home");
+            setTab("Redressed/field ready");
+            setGroupFilter(null);
+            setSearch("");
+            setSelected(new Set());
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+        >
+          <strong>Ready</strong>
+          <span>{counts["Redressed/field ready"] || 0}</span>
+        </button>
+      </nav>
 
       {screen !== "home" ? (
         <div className="modal" role="dialog" aria-modal>
