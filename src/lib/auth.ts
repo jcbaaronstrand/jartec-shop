@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import type { SessionUser } from "./users";
-import { findUserByPin } from "./users";
+import { GUEST_USER, findUserByPin } from "./users";
 
 export const SESSION_COOKIE = "jartec_session";
 
@@ -38,7 +38,14 @@ export function verifySessionToken(token: string | undefined | null): SessionUse
   }
   try {
     const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as SessionUser;
-    if (!parsed?.id || !parsed?.name || (parsed.role !== "admin" && parsed.role !== "tech")) {
+    if (
+      !parsed?.id ||
+      !parsed?.name ||
+      (parsed.role !== "admin" &&
+        parsed.role !== "tech" &&
+        parsed.role !== "yard" &&
+        parsed.role !== "guest")
+    ) {
       return null;
     }
     return { id: parsed.id, name: parsed.name, role: parsed.role };
@@ -56,6 +63,10 @@ export function loginWithPin(pin: string): SessionUser | null {
   const user = findUserByPin(pin);
   if (!user) return null;
   return { id: user.id, name: user.name, role: user.role };
+}
+
+export function loginAsGuest(): SessionUser {
+  return { ...GUEST_USER };
 }
 
 export function sessionCookieOptions(maxAgeSeconds = 60 * 60 * 24 * 14) {

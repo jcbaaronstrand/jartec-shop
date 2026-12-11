@@ -35,10 +35,32 @@ export function getShopUsers(): ShopUser[] {
       pin: pinFromEnv("JARTEC_PIN_TECH", "0711"),
       role: "tech",
     },
+    {
+      id: "alexander",
+      name: "Alexander Perez",
+      pin: pinFromEnv("JARTEC_PIN_ALEXANDER", "1234"),
+      role: "tech",
+    },
+    {
+      id: "yard",
+      name: "Yard Driver",
+      pin: pinFromEnv("JARTEC_PIN_YARD", "2468"),
+      role: "yard",
+    },
   ];
 }
+
+export const GUEST_USER: SessionUser = {
+  id: "guest",
+  name: "Guest",
+  role: "guest",
+};
 
 export function findUserByPin(pin: string): ShopUser | undefined {
   const cleaned = pin.replace(/\D/g, "").slice(0, 4);
   return getShopUsers().find((u) => u.pin === cleaned);
+}
+
+export function isStaffRole(role: Role): boolean {
+  return role === "admin" || role === "tech";
 }

@@ -1,0 +1,25 @@
+import { NextResponse } from "next/server";
+import { getSession } from "@/lib/auth";
+import { getRunDocumentPdf } from "@/lib/shop";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  const { id } = await context.params;
+  const doc = await getRunDocumentPdf(id);
+  if (!doc?.pdf_bytes) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const bytes = Buffer.from(doc.pdf_bytes);
+  const filename = `${doc.serial}_${doc.title.replace(/\s+/g, "_")}.pdf`;
+  return new NextResponse(bytes, {
+    headers: {
+      "content-type": doc.content_type || "application/pdf",
+      "content-disposition": `attachment; filename="${filename}"`,
+      "cache-control": "private, no-store",
+    },
+  });
+}
