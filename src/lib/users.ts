@@ -41,6 +41,12 @@ export function getShopUsers(): ShopUser[] {
       pin: pinFromEnv("JARTEC_PIN_ALEXANDER", "1234"),
       role: "tech",
     },
+    {
+      id: "yard",
+      name: "Yard Driver",
+      pin: pinFromEnv("JARTEC_PIN_YARD", "2468"),
+      role: "yard",
+    },
   ];
 }
 

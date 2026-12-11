@@ -41,7 +41,10 @@ export function verifySessionToken(token: string | undefined | null): SessionUse
     if (
       !parsed?.id ||
       !parsed?.name ||
-      (parsed.role !== "admin" && parsed.role !== "tech" && parsed.role !== "guest")
+      (parsed.role !== "admin" &&
+        parsed.role !== "tech" &&
+        parsed.role !== "yard" &&
+        parsed.role !== "guest")
     ) {
       return null;
     }

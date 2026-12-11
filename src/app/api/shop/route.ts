@@ -2,13 +2,17 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import {
   bulkUpdateJars,
+  clearHandoff,
   clearSamples,
+  closeOpenRunsForSerial,
   createGroup,
   deleteGroup,
   deleteJar,
+  ensureOpenRun,
   findJarBySerial,
   getShopState,
   insertTicket,
+  setHandoff,
   today,
   uid,
   upsertJar,
@@ -164,6 +168,9 @@ export async function POST(request: Request) {
       const routeLocation = String(body.location || "").trim();
       const bay = String(body.bay || "").trim();
       const notes = String(body.notes || "").trim();
+      const jobNumber = String(body.jobNumber || "").trim();
+      const customer = String(body.customer || "").trim();
+      const returnExpected = String(body.returnExpected || "").trim() || null;
       const photoId = body.photoId ? String(body.photoId) : null;
       const actorName = session.name;
       if (tools.length === 0) {
@@ -207,6 +214,7 @@ export async function POST(request: Request) {
         if (nextStatus === "OUT") {
           if (existing) {
             jarId = existing.id;
+            await closeOpenRunsForSerial(tool.serial);
             await deleteJar(existing.id);
           } else {
             jarId = uid("jar");
@@ -217,28 +225,41 @@ export async function POST(request: Request) {
             ...existing,
             jarType: tool.jarType || existing.jarType,
             mechanism: tool.mechanism || existing.mechanism,
+            customer: customer || tool.customer || existing.customer,
+            jobNumber: jobNumber || existing.jobNumber || "",
             status: nextStatus,
             location: HOME_SHOP,
             bay: bay || existing.bay,
             receivedAt: today(),
+            returnExpected: direction === "Outgoing" ? returnExpected : existing.returnExpected,
             lastMovedBy: actorName,
             lastMovedAt: new Date().toISOString(),
           });
+          const jar = await findJarBySerial(tool.serial);
+          if (jar) await ensureOpenRun(jar);
         } else {
           jarId = uid("jar");
-          await upsertJar({
+          const created = {
             id: jarId,
             serial: tool.serial,
             jarType,
             mechanism,
-            customer: notes || "Ticket intake",
-            status: nextStatus,
+            customer: customer || tool.customer || notes || "Ticket intake",
+            jobNumber,
+            status: nextStatus as typeof nextStatus & string,
             location: HOME_SHOP,
             bay,
             receivedAt: today(),
+            returnExpected: direction === "Outgoing" ? returnExpected : null,
             lastMovedBy: actorName,
             lastMovedAt: new Date().toISOString(),
-          });
+          };
+          await upsertJar(created as never);
+          await ensureOpenRun(created as never);
+        }
+
+        if (nextStatus === "OUT") {
+          await closeOpenRunsForSerial(tool.serial);
         }
 
         const ticket: Ticket = {
@@ -250,6 +271,8 @@ export async function POST(request: Request) {
           notes: [
             routeNote,
             `${jarType}/${mechanism}`,
+            jobNumber ? `Job: ${jobNumber}` : "",
+            returnExpected ? `Return expected: ${returnExpected}` : "",
             bay ? `Bay: ${bay}` : "",
             notes,
           ]
@@ -259,6 +282,8 @@ export async function POST(request: Request) {
           createdBy: actorName,
           jarId,
           photoId,
+          jobNumber,
+          returnExpected,
         };
         await insertTicket(ticket);
         tickets.push(ticket);
@@ -402,6 +427,26 @@ export async function POST(request: Request) {
       }
       await bulkUpdateJars([id], { status, movedBy: session.name });
       await writeAudit(session.name, "update_jar_status", `${id} → ${status}`);
+      return NextResponse.json({ ok: true, state: await getShopState() });
+    }
+
+    if (action === "save_handoff") {
+      if (session.role !== "admin" && session.role !== "tech") {
+        return NextResponse.json({ error: "Staff only" }, { status: 403 });
+      }
+      const note = String(body.note || "").trim();
+      if (!note) return NextResponse.json({ error: "Handoff note required" }, { status: 400 });
+      const handoff = await setHandoff(note, session.name);
+      await writeAudit(session.name, "save_handoff", note.slice(0, 120));
+      return NextResponse.json({ ok: true, handoff, state: await getShopState() });
+    }
+
+    if (action === "clear_handoff") {
+      if (session.role !== "admin" && session.role !== "tech") {
+        return NextResponse.json({ error: "Staff only" }, { status: 403 });
+      }
+      await clearHandoff();
+      await writeAudit(session.name, "clear_handoff", "");
       return NextResponse.json({ ok: true, state: await getShopState() });
     }
 

@@ -1,4 +1,4 @@
-export type Role = "admin" | "tech" | "guest";
+export type Role = "admin" | "tech" | "yard" | "guest";
 export type HomeTab =
   | "Dirty incoming"
   | "Inspection"
@@ -14,10 +14,12 @@ export type Jar = {
   jarType: string;
   mechanism: string;
   customer: string;
+  jobNumber?: string;
   status: HomeTab;
   location: string;
   bay: string;
   receivedAt: string;
+  returnExpected?: string | null;
   lastMovedBy?: string;
   lastMovedAt?: string;
   isSample?: boolean;
@@ -43,6 +45,8 @@ export type Ticket = {
   createdBy: string;
   jarId: string;
   photoId?: string | null;
+  jobNumber?: string;
+  returnExpected?: string | null;
 };
 
 export type AuditEvent = {
@@ -57,6 +61,41 @@ export type TicketToolInput = {
   serial: string;
   jarType?: string;
   mechanism?: string;
+  customer?: string;
+  jobNumber?: string;
+};
+
+export type ToolRun = {
+  id: string;
+  jarId: string;
+  serial: string;
+  customer: string;
+  jobNumber: string;
+  startedAt: string;
+  endedAt?: string | null;
+  status: "open" | "closed";
+};
+
+export type RunDocument = {
+  id: string;
+  runId: string;
+  jarId: string;
+  serial: string;
+  formKind: string;
+  title: string;
+  formData: Record<string, string>;
+  sharefileUrl?: string;
+  createdBy: string;
+  createdAt: string;
+  hasPdf: boolean;
+};
+
+export type HandoffNote = {
+  id: string;
+  note: string;
+  createdBy: string;
+  createdAt: string;
+  active: boolean;
 };
 
 export type ShopState = {
@@ -64,6 +103,9 @@ export type ShopState = {
   tickets: Ticket[];
   groups: ToolGroup[];
   audit?: AuditEvent[];
+  handoff?: HandoffNote | null;
+  runs?: ToolRun[];
+  documents?: RunDocument[];
 };
 
 export const JAR_TYPES = ["Drilling", "Fishing"] as const;
@@ -127,6 +169,7 @@ export const SAMPLE_JARS: Jar[] = [
     jarType: "Drilling",
     mechanism: "Hydraulic",
     customer: "Red River Energy",
+    jobNumber: "RR-2201",
     status: "Build/redress",
     location: HOME_SHOP,
     bay: "Bay 2 / Stand 4",
@@ -139,6 +182,7 @@ export const SAMPLE_JARS: Jar[] = [
     jarType: "Fishing",
     mechanism: "Mechanical",
     customer: "Gulf Coast Drilling",
+    jobNumber: "GC-118",
     status: "Test & quality",
     location: HOME_SHOP,
     bay: "Test bay",
@@ -163,6 +207,7 @@ export const SAMPLE_JARS: Jar[] = [
     jarType: "Drilling",
     mechanism: "Hydraulic",
     customer: "Basin Ops",
+    jobNumber: "BO-44",
     status: "Inspection",
     location: HOME_SHOP,
     bay: "Bay 1",
@@ -179,6 +224,7 @@ export const SAMPLE_JARS: Jar[] = [
     location: HOME_SHOP,
     bay: "Ready rack A",
     receivedAt: "2026-11-10",
+    returnExpected: "2026-12-20",
     isSample: true,
   },
 ];
@@ -204,4 +250,12 @@ export function agingFlag(receivedAt: string, asOf = today()): "" | "Aging" | "O
   if (d >= OVERDUE_DAYS) return "Overdue";
   if (d >= AGING_DAYS) return "Aging";
   return "";
+}
+
+export function canMutateBoard(role: Role): boolean {
+  return role === "admin" || role === "tech";
+}
+
+export function canUseLogistics(role: Role): boolean {
+  return role === "admin" || role === "tech" || role === "yard" || role === "guest";
 }

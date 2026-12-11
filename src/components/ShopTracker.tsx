@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FORM_LABELS, defaultFormFields, type FormKind } from "@/lib/forms";
 import {
   HOME_SHOP,
   HOME_TABS,
@@ -19,7 +20,7 @@ import {
 } from "@/lib/types";
 import { enqueueAction, flushQueue, loadQueue } from "@/lib/offlineQueue";
 
-type SessionUser = { id: string; name: string; role: "admin" | "tech" | "guest" };
+type SessionUser = { id: string; name: string; role: "admin" | "tech" | "yard" | "guest" };
 type TicketTool = TicketToolInput & { serial: string };
 
 const emptyState: ShopState = { jars: [], tickets: [], groups: [], audit: [] };
@@ -88,6 +89,14 @@ export default function ShopTracker() {
   const [ticketBay, setTicketBay] = useState("");
   const [ticketNotes, setTicketNotes] = useState("");
   const [ticketPhoto, setTicketPhoto] = useState<File | null>(null);
+  const [ticketCustomer, setTicketCustomer] = useState("");
+  const [ticketJob, setTicketJob] = useState("");
+  const [ticketReturn, setTicketReturn] = useState("");
+  const [handoffDraft, setHandoffDraft] = useState("");
+  const [formKind, setFormKind] = useState<FormKind>("torque_log");
+  const [formJarId, setFormJarId] = useState("");
+  const [formFields, setFormFields] = useState<Record<string, string>>(defaultFormFields("torque_log"));
+  const [detailJarId, setDetailJarId] = useState<string | null>(null);
 
   const [bulkBay, setBulkBay] = useState("");
   const [groupName, setGroupName] = useState("");
@@ -429,8 +438,61 @@ export default function ShopTracker() {
     setTicketBay("");
     setTicketNotes("");
     setTicketPhoto(null);
+    setTicketCustomer("");
+    setTicketJob("");
+    setTicketReturn("");
     setSlipTickets(null);
     setScreen("logistics");
+  }
+
+  function printLabel(serial: string) {
+    const w = window.open("", "_blank", "noopener,noreferrer,width=420,height=320");
+    if (!w) {
+      setNotice("Allow pop-ups to print labels");
+      return;
+    }
+    w.document.write(`<!doctype html><title>${serial}</title>
+      <style>
+        body{font-family:Arial,sans-serif;display:grid;place-items:center;height:100vh;margin:0}
+        .label{border:2px dashed #0a0a0a;padding:28px 36px;text-align:center}
+        .brand{font-size:12px;letter-spacing:.2em;font-weight:700}
+        .serial{font-size:42px;font-weight:800;letter-spacing:.06em;margin:12px 0}
+        .sub{font-size:12px;color:#444}
+      </style>
+      <div class="label">
+        <div class="brand">JARTEC · MCLOUD</div>
+        <div class="serial">${serial}</div>
+        <div class="sub">Scan / wedge this A#</div>
+      </div>
+      <script>window.onload=()=>window.print()</script>`);
+    w.document.close();
+  }
+
+  async function downloadCsv() {
+    try {
+      const res = await fetch("/api/export", { credentials: "same-origin" });
+      if (!res.ok) throw new Error("Export failed");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `jartec-export-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setNotice("CSV downloaded");
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Export failed");
+    }
+  }
+
+  function overdueAlertLinks(serials: string[]) {
+    const body = encodeURIComponent(
+      `JARTEC overdue tools at McLoud:\n${serials.map((s) => `• ${s}`).join("\n")}`,
+    );
+    return {
+      mail: `mailto:?subject=${encodeURIComponent("JARTEC overdue tools")}&body=${body}`,
+      sms: `sms:?&body=${body}`,
+    };
   }
 
   function formatSlip(tickets: Ticket[]) {
@@ -499,7 +561,7 @@ export default function ShopTracker() {
 
   const isGuest = user?.role === "guest";
   const isAdmin = user?.role === "admin";
-  const canMutateBoard = Boolean(user && user.role !== "guest");
+  const canMutateBoard = Boolean(user && (user.role === "admin" || user.role === "tech"));
 
   if (!user) {
     return (
@@ -551,7 +613,13 @@ export default function ShopTracker() {
           <p className="brand">JARTEC</p>
           <p className="muted">
             {user.name.split(" ")[0]} ·{" "}
-            {user.role === "admin" ? "Admin" : user.role === "guest" ? "Guest (view + tickets)" : "Tech"}
+            {user.role === "admin"
+              ? "Admin"
+              : user.role === "guest"
+                ? "Guest (view + tickets)"
+                : user.role === "yard"
+                  ? "Yard (Logistics)"
+                  : "Tech"}
           </p>
         </div>
         <div className="app-bar-actions">
@@ -572,7 +640,54 @@ export default function ShopTracker() {
             Offline queue · {queuedCount} · Sync
           </button>
         ) : null}
+        {canMutateBoard ? (
+          <button type="button" className="ghost" onClick={() => void downloadCsv()}>
+            CSV
+          </button>
+        ) : null}
       </div>
+
+      {state.handoff?.active ? (
+        <section className="handoff-banner">
+          <p className="section-label">Shift handoff</p>
+          <p>{state.handoff.note}</p>
+          <p className="muted">
+            {state.handoff.createdBy} · {new Date(state.handoff.createdAt).toLocaleString()}
+          </p>
+          {canMutateBoard ? (
+            <button
+              type="button"
+              className="link"
+              onClick={() => void runAction({ action: "clear_handoff" })}
+            >
+              Clear handoff
+            </button>
+          ) : null}
+        </section>
+      ) : null}
+
+      {aging.overdueCount > 0 ? (
+        <section className="overdue-alert">
+          <strong>{aging.overdueCount} overdue</strong>
+          <span className="muted"> — notify yard / customer</span>
+          {(() => {
+            const serials = scopedJars
+              .filter((j) => agingFlag(j.receivedAt) === "Overdue")
+              .map((j) => j.serial);
+            const links = overdueAlertLinks(serials);
+            return (
+              <div className="bulk-row">
+                <a className="chip on" href={links.sms}>
+                  Text SMS
+                </a>
+                <a className="chip" href={links.mail}>
+                  Email list
+                </a>
+              </div>
+            );
+          })()}
+        </section>
+      ) : null}
 
       {(aging.agingCount > 0 || aging.overdueCount > 0) && (
         <section className="aging-strip" aria-live="polite">
@@ -804,6 +919,12 @@ export default function ShopTracker() {
                 checked={selected.has(j.id)}
                 selectable={canMutateBoard}
                 onToggle={() => toggleSelect(j.id)}
+                onOpen={() => {
+                  setDetailJarId(j.id);
+                  setFormJarId(j.id);
+                  setScreen("home");
+                }}
+                onLabel={() => printLabel(j.serial)}
                 onAdvance={
                   canMutateBoard
                     ? () => void runAction({ action: "advance_jars", ids: [j.id] })
@@ -814,6 +935,28 @@ export default function ShopTracker() {
           </ul>
         )}
       </section>
+
+      {canMutateBoard ? (
+        <section className="handoff-edit">
+          <p className="section-label">Leave shift handoff</p>
+          <textarea
+            value={handoffDraft}
+            onChange={(e) => setHandoffDraft(e.target.value)}
+            placeholder="What the next tech needs to know…"
+          />
+          <button
+            type="button"
+            disabled={busy || !handoffDraft.trim()}
+            onClick={() => {
+              void runAction({ action: "save_handoff", note: handoffDraft.trim() }).then((ok) => {
+                if (ok) setHandoffDraft("");
+              });
+            }}
+          >
+            Pin handoff
+          </button>
+        </section>
+      ) : null}
 
       {isAdmin ? (
         <section className="admin-foot">
@@ -1105,6 +1248,32 @@ export default function ShopTracker() {
                     : " — pick where these tools are shipping to."}
                 </p>
                 <label>
+                  Customer
+                  <input
+                    value={ticketCustomer}
+                    onChange={(e) => setTicketCustomer(e.target.value)}
+                    placeholder="Customer / company"
+                  />
+                </label>
+                <label>
+                  Job #
+                  <input
+                    value={ticketJob}
+                    onChange={(e) => setTicketJob(e.target.value)}
+                    placeholder="Job / WO #"
+                  />
+                </label>
+                {ticketDir === "Outgoing" ? (
+                  <label>
+                    Return expected
+                    <input
+                      type="date"
+                      value={ticketReturn}
+                      onChange={(e) => setTicketReturn(e.target.value)}
+                    />
+                  </label>
+                ) : null}
+                <label>
                   Bay / stand at {HOME_SHOP}
                   <input value={ticketBay} onChange={(e) => setTicketBay(e.target.value)} />
                 </label>
@@ -1172,6 +1341,9 @@ export default function ShopTracker() {
                         location: ticketLoc,
                         bay: ticketBay,
                         notes: ticketNotes,
+                        customer: ticketCustomer,
+                        jobNumber: ticketJob,
+                        returnExpected: ticketReturn || undefined,
                         photoId,
                       });
                       if (ok) {
@@ -1221,6 +1393,212 @@ export default function ShopTracker() {
           </div>
         </div>
       ) : null}
+
+      {detailJarId ? (
+        <div className="modal" role="dialog" aria-modal>
+          <div className="modal-card">
+            <button type="button" className="ghost close" onClick={() => setDetailJarId(null)}>
+              Close
+            </button>
+            {(() => {
+              const jar = state.jars.find((j) => j.id === detailJarId);
+              if (!jar) return <p className="muted">Tool not found</p>;
+              const docs = (state.documents || []).filter((d) => d.serial === jar.serial);
+              const runs = (state.runs || []).filter((r) => r.serial === jar.serial);
+              return (
+                <>
+                  <h2>{jar.serial}</h2>
+                  <p className="muted">
+                    {jar.jarType} · {jar.mechanism} · {jar.customer}
+                    {jar.jobNumber ? ` · Job ${jar.jobNumber}` : ""}
+                  </p>
+                  <p className="muted">{jar.status} · {jar.bay || "no bay"}</p>
+
+                  {canMutateBoard ? (
+                    <section className="ticket-tools">
+                      <p className="section-label">NOV tester → Yellowjacket PDF</p>
+                      <p className="muted">
+                        Upload the jar test / torque PDF from the NOV LM2 computer. JARTEC reads the
+                        metrics and builds a Yellowjacket customer PDF on this tool’s run history.
+                      </p>
+                      <label>
+                        NOV LM2 PDF
+                        <input
+                          type="file"
+                          accept="application/pdf,.pdf"
+                          disabled={busy}
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = "";
+                            if (!file) return;
+                            setBusy(true);
+                            setNotice("");
+                            try {
+                              const body = new FormData();
+                              body.append("file", file);
+                              body.append("jarId", jar.id);
+                              const res = await apiJson<{
+                                state?: ShopState;
+                                serial?: string;
+                                kind?: string;
+                                sharefileNote?: string;
+                                downloadPath?: string;
+                              }>("/api/forms/ingest", { method: "POST", body });
+                              if (res.state) setState(res.state);
+                              setNotice(
+                                `Yellowjacket ${res.kind || "report"} ready for ${res.serial || jar.serial}${
+                                  res.sharefileNote ? ` · ${res.sharefileNote}` : ""
+                                }`,
+                              );
+                              if (res.downloadPath) window.open(res.downloadPath, "_blank");
+                            } catch (err) {
+                              setNotice(err instanceof Error ? err.message : "NOV ingest failed");
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                        />
+                      </label>
+
+                      <p className="section-label">Or enter metrics manually</p>
+                      <label>
+                        Form
+                        <select
+                          value={formKind}
+                          onChange={(e) => {
+                            const k = e.target.value as FormKind;
+                            setFormKind(k);
+                            setFormFields(defaultFormFields(k));
+                          }}
+                        >
+                          {(Object.keys(FORM_LABELS) as FormKind[]).map((k) => (
+                            <option key={k} value={k}>
+                              {FORM_LABELS[k]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {Object.entries(formFields)
+                        .filter(([k]) => k !== "connectionsJson")
+                        .slice(0, 12)
+                        .map(([key, val]) => (
+                          <label key={key}>
+                            {key}
+                            <input
+                              value={val}
+                              onChange={(e) =>
+                                setFormFields((prev) => ({ ...prev, [key]: e.target.value }))
+                              }
+                            />
+                          </label>
+                        ))}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true);
+                          setNotice("");
+                          try {
+                            const fields = {
+                              ...formFields,
+                              toolSerial: formFields.toolSerial || jar.serial,
+                              jobNo: formFields.jobNo || jar.jobNumber || "",
+                              operator: formFields.operator || user?.name || "",
+                              toolDescription:
+                                formFields.toolDescription ||
+                                `(${jar.jarType.toUpperCase()} JAR)`,
+                            };
+                            const res = await apiJson<{
+                              state?: ShopState;
+                              documentId?: string;
+                              sharefileNote?: string;
+                              downloadPath?: string;
+                            }>("/api/forms", {
+                              method: "POST",
+                              body: JSON.stringify({
+                                jarId: jar.id,
+                                formKind,
+                                fields,
+                                uploadShareFile: true,
+                              }),
+                            });
+                            if (res.state) setState(res.state);
+                            setNotice(
+                              res.sharefileNote
+                                ? `PDF saved · ${res.sharefileNote}`
+                                : "PDF saved to tool run history",
+                            );
+                            if (res.downloadPath) window.open(res.downloadPath, "_blank");
+                          } catch (e) {
+                            setNotice(e instanceof Error ? e.message : "Form failed");
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                      >
+                        Generate & save PDF
+                      </button>
+                    </section>
+                  ) : null}
+
+                  <section className="logistics-history">
+                    <p className="section-label">Run history</p>
+                    {runs.length === 0 ? (
+                      <p className="muted">No open/closed runs yet — create a Logistics ticket.</p>
+                    ) : (
+                      <ul className="history-list">
+                        {runs.map((r) => (
+                          <li key={r.id}>
+                            <strong>{r.status}</strong>
+                            <span className="muted">
+                              {" "}
+                              · {r.startedAt}
+                              {r.endedAt ? ` → ${r.endedAt}` : ""} · Job {r.jobNumber || "—"}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <p className="section-label">Documents on this tool</p>
+                    {docs.length === 0 ? (
+                      <p className="muted">No PDFs yet.</p>
+                    ) : (
+                      <ul className="history-list">
+                        {docs.map((d) => (
+                          <li key={d.id}>
+                            <strong>{d.title}</strong>
+                            <span className="muted">
+                              {" "}
+                              · {d.createdBy} · {new Date(d.createdAt).toLocaleString()}
+                            </span>
+                            {d.hasPdf ? (
+                              <>
+                                {" "}
+                                <a className="link" href={`/api/forms/${d.id}`} target="_blank" rel="noreferrer">
+                                  Download
+                                </a>
+                              </>
+                            ) : null}
+                            {d.sharefileUrl ? (
+                              <>
+                                {" "}
+                                <a className="link" href={d.sharefileUrl} target="_blank" rel="noreferrer">
+                                  ShareFile
+                                </a>
+                              </>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      ) : null}
+
     </main>
   );
 }
@@ -1231,12 +1609,16 @@ function JarRow({
   selectable = true,
   onToggle,
   onAdvance,
+  onOpen,
+  onLabel,
 }: {
   jar: Jar;
   checked: boolean;
   selectable?: boolean;
   onToggle: () => void;
   onAdvance?: () => void;
+  onOpen?: () => void;
+  onLabel?: () => void;
 }) {
   const days = daysInShop(jar.receivedAt);
   const flag = agingFlag(jar.receivedAt);
@@ -1264,9 +1646,23 @@ function JarRow({
         </p>
         <p className="muted">
           {jar.customer}
+          {jar.jobNumber ? ` · Job ${jar.jobNumber}` : ""}
           {jar.bay ? ` · ${jar.bay}` : " · no bay"}
         </p>
+        {jar.returnExpected ? <p className="moved">Return expected: {jar.returnExpected}</p> : null}
         {moved ? <p className="moved">Last: {moved}</p> : null}
+        <div className="bulk-row" style={{ marginTop: 6 }}>
+          {onOpen ? (
+            <button type="button" className="link" onClick={onOpen}>
+              History / forms
+            </button>
+          ) : null}
+          {onLabel ? (
+            <button type="button" className="link" onClick={onLabel}>
+              Label
+            </button>
+          ) : null}
+        </div>
       </div>
       {onAdvance ? (
         <button type="button" className="ghost" onClick={onAdvance}>

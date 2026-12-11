@@ -258,6 +258,35 @@ h2 {
   padding: 0.75rem 0.95rem;
 }
 
+.handoff-banner,
+.overdue-alert,
+.handoff-edit {
+  margin-bottom: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 14px;
+  border: 1px solid var(--stroke-strong);
+  background: #fff;
+  text-align: left;
+}
+
+.overdue-alert {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--stroke));
+  background: color-mix(in srgb, var(--danger) 8%, #fff);
+}
+
+.handoff-edit textarea {
+  width: 100%;
+  min-height: 72px;
+  margin: 0.35rem 0 0.55rem;
+  border-radius: 12px;
+  border: 1px solid var(--stroke-strong);
+  padding: 0.7rem 0.85rem;
+}
+
+.handoff-banner p {
+  margin: 0.2rem 0;
+}
+
 .aging-strip {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
