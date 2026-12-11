@@ -1,16 +1,19 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import type { SessionUser } from "./users";
 import { GUEST_USER, findUserByPin } from "./users";
 
 export const SESSION_COOKIE = "jartec_session";
 
+let localDevSecret: string | undefined;
+
 function sessionSecret(): string {
-  return (
-    process.env.SESSION_SECRET?.trim() ||
-    process.env.DATABASE_URL?.trim() ||
-    "jartec-local-dev-only"
-  );
+  const fromEnv =
+    process.env.SESSION_SECRET?.trim() || process.env.DATABASE_URL?.trim();
+  if (fromEnv) return fromEnv;
+  // Ephemeral local-only key; never ship a fixed fallback secret.
+  if (!localDevSecret) localDevSecret = randomBytes(32).toString("hex");
+  return localDevSecret;
 }
 
 function sign(body: string): string {
