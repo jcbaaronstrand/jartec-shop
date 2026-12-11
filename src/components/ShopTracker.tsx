@@ -67,7 +67,7 @@ export default function ShopTracker() {
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [screen, setScreen] = useState<"home" | "ticket" | "scan">("home");
+  const [screen, setScreen] = useState<"home" | "logistics" | "scan">("home");
 
   const [ticketDir, setTicketDir] = useState<TicketDirection>("Incoming");
   const [ticketCond, setTicketCond] = useState<TicketCondition>("Dirty");
@@ -80,7 +80,7 @@ export default function ShopTracker() {
 
   const [bulkBay, setBulkBay] = useState("");
   const [groupName, setGroupName] = useState("");
-  const [scanTarget, setScanTarget] = useState<"find" | "ticket">("find");
+  const [scanTarget, setScanTarget] = useState<"find" | "logistics">("find");
   const [scanError, setScanError] = useState("");
 
   const searchRef = useRef<HTMLInputElement>(null);
@@ -193,9 +193,9 @@ export default function ShopTracker() {
   function applyScan(raw: string) {
     const serial = raw.trim().toUpperCase();
     if (!serial) return;
-    if (scanTarget === "ticket") {
+    if (scanTarget === "logistics") {
       addTicketSerials(serial);
-      setScreen("ticket");
+      setScreen("logistics");
       setNotice(`Scanned ${serial}`);
     } else {
       setSearch(serial);
@@ -207,7 +207,7 @@ export default function ShopTracker() {
     stopScan();
   }
 
-  async function startScan(target: "find" | "ticket") {
+  async function startScan(target: "find" | "logistics") {
     setScanTarget(target);
     setScanError("");
     setScreen("scan");
@@ -428,7 +428,7 @@ export default function ShopTracker() {
           >
             Continue as Guest
           </button>
-          <p className="muted guest-hint">View board · create Incoming/Outgoing Dirty or Clean tickets only</p>
+          <p className="muted guest-hint">View board · Logistics tickets (Incoming/Outgoing Dirty or Clean) only</p>
         </div>
       </main>
     );
@@ -575,7 +575,7 @@ export default function ShopTracker() {
       ) : null}
 
       {isGuest ? (
-        <p className="muted guest-banner">Guest mode — view only. You can create Incoming/Outgoing Dirty or Clean tickets.</p>
+        <p className="muted guest-banner">Guest mode — view only. Use Logistics to create Incoming/Outgoing Dirty or Clean tickets.</p>
       ) : null}
 
       {state.groups.length > 0 ? (
@@ -752,9 +752,9 @@ export default function ShopTracker() {
           <strong>Find</strong>
           <span>A#</span>
         </button>
-        <button type="button" className="primary" onClick={() => setScreen("ticket")}>
-          <strong>Ticket</strong>
-          <span>New</span>
+        <button type="button" className="primary" onClick={() => setScreen("logistics")}>
+          <strong>Logistics</strong>
+          <span>Ticket</span>
         </button>
         {canMutateBoard ? (
           <button
@@ -825,11 +825,11 @@ export default function ShopTracker() {
               </>
             ) : null}
 
-            {screen === "ticket" ? (
+            {screen === "logistics" ? (
               <>
-                <h2>Create ticket</h2>
+                <h2>Logistics</h2>
                 <p className="muted">
-                  Use tickets to bring tools in or send them out. Add multiple A#s on one ticket.
+                  Create an incoming or outgoing ticket. Add multiple tools (A#) on one ticket.
                 </p>
                 {isGuest ? (
                   <p className="muted">Guest: Incoming or Outgoing, Dirty or Clean only.</p>
@@ -909,7 +909,7 @@ export default function ShopTracker() {
                     <button type="button" onClick={() => addTicketSerials(ticketSerialDraft)}>
                       Add tools
                     </button>
-                    <button type="button" className="ghost" onClick={() => void startScan("ticket")}>
+                    <button type="button" className="ghost" onClick={() => void startScan("logistics")}>
                       Scan
                     </button>
                   </div>
