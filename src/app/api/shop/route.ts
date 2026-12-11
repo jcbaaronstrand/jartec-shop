@@ -78,9 +78,20 @@ export async function POST(request: Request) {
     }
 
     if (action === "save_ticket") {
-      const serial = String(body.serial || "")
+      const fromList = Array.isArray(body.serials)
+        ? (body.serials as unknown[]).map((s) => String(s || "").trim().toUpperCase())
+        : [];
+      const single = String(body.serial || "")
         .trim()
         .toUpperCase();
+      const serials = Array.from(
+        new Set(
+          [...fromList, ...(single ? [single] : [])]
+            .flatMap((s) => s.split(/[\s,;]+/))
+            .map((s) => s.trim().toUpperCase())
+            .filter(Boolean),
+        ),
+      );
       const direction = body.direction === "Outgoing" ? "Outgoing" : "Incoming";
       const condition = body.condition === "Clean" ? "Clean" : "Dirty";
       const location = String(body.location || "");
@@ -88,13 +99,13 @@ export async function POST(request: Request) {
       const notes = String(body.notes || "").trim();
       const photoId = body.photoId ? String(body.photoId) : null;
       const actorName = session.name;
-      if (!serial) return NextResponse.json({ error: "Serial required" }, { status: 400 });
+      if (serials.length === 0) {
+        return NextResponse.json({ error: "Add at least one A#" }, { status: 400 });
+      }
       if (direction === "Outgoing" && condition !== "Clean") {
         return NextResponse.json({ error: "Outgoing must be Clean" }, { status: 400 });
       }
 
-      const existing = await findJarBySerial(serial);
-      let jarId = "";
       const nextStatus: HomeTab | "OUT" =
         direction === "Outgoing"
           ? "OUT"
@@ -102,58 +113,79 @@ export async function POST(request: Request) {
             ? "DIRTY incoming"
             : "NEED INSPECTION";
 
-      if (nextStatus === "OUT") {
-        if (existing) {
+      const tickets: Ticket[] = [];
+      const blocked: string[] = [];
+
+      for (const serial of serials) {
+        const existing = await findJarBySerial(serial);
+        let jarId = "";
+
+        if (nextStatus === "OUT") {
+          if (existing) {
+            jarId = existing.id;
+            await deleteJar(existing.id);
+          } else {
+            jarId = uid("jar");
+          }
+        } else if (existing) {
           jarId = existing.id;
-          await deleteJar(existing.id);
+          await upsertJar({
+            ...existing,
+            status: nextStatus,
+            location,
+            bay: bay || existing.bay,
+            receivedAt: today(),
+          });
+        } else if (session.role !== "admin") {
+          blocked.push(serial);
+          continue;
         } else {
           jarId = uid("jar");
+          await upsertJar({
+            id: jarId,
+            serial,
+            jarType: "Drilling",
+            mechanism: "Hydraulic",
+            customer: notes || "Ticket intake",
+            status: nextStatus,
+            location,
+            bay,
+            receivedAt: today(),
+          });
         }
-      } else if (existing) {
-        jarId = existing.id;
-        await upsertJar({
-          ...existing,
-          status: nextStatus,
-          location,
-          bay: bay || existing.bay,
-          receivedAt: today(),
-        });
-      } else if (session.role !== "admin") {
-        return NextResponse.json(
-          { error: "A# not on register. Ask Admin to add asset first." },
-          { status: 403 },
-        );
-      } else {
-        jarId = uid("jar");
-        await upsertJar({
-          id: jarId,
+
+        const ticket: Ticket = {
+          id: uid("tk"),
           serial,
-          jarType: "Drilling",
-          mechanism: "Hydraulic",
-          customer: notes || "Ticket intake",
-          status: nextStatus,
+          direction,
+          condition,
           location,
-          bay,
-          receivedAt: today(),
-        });
+          notes: [bay ? `Bay: ${bay}` : "", notes].filter(Boolean).join(" · "),
+          createdAt: today(),
+          createdBy: actorName,
+          jarId,
+          photoId,
+        };
+        await insertTicket(ticket);
+        tickets.push(ticket);
       }
 
-      const ticket: Ticket = {
-        id: uid("tk"),
-        serial,
-        direction,
-        condition,
-        location,
-        notes: [bay ? `Bay: ${bay}` : "", notes].filter(Boolean).join(" · "),
-        createdAt: today(),
-        createdBy: actorName,
-        jarId,
-        photoId,
-      };
-      await insertTicket(ticket);
+      if (tickets.length === 0) {
+        return NextResponse.json(
+          {
+            error: blocked.length
+              ? `A# not on register: ${blocked.join(", ")}. Ask Admin to add first.`
+              : "Nothing saved",
+          },
+          { status: 403 },
+        );
+      }
+
       return NextResponse.json({
         ok: true,
-        ticket,
+        tickets,
+        ticket: tickets[0],
+        blocked,
         nextStatus,
         state: await getShopState(),
       });

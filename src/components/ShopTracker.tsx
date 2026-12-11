@@ -45,7 +45,8 @@ export default function ShopTracker() {
 
   const [ticketDir, setTicketDir] = useState<TicketDirection>("Incoming");
   const [ticketCond, setTicketCond] = useState<TicketCondition>("Dirty");
-  const [ticketSerial, setTicketSerial] = useState("");
+  const [ticketSerials, setTicketSerials] = useState<string[]>([]);
+  const [ticketSerialDraft, setTicketSerialDraft] = useState("");
   const [ticketLoc, setTicketLoc] = useState<string>(LOCATIONS[0]);
   const [ticketBay, setTicketBay] = useState("");
   const [ticketNotes, setTicketNotes] = useState("");
@@ -179,6 +180,32 @@ export default function ShopTracker() {
   function pressDigit(d: string) {
     setPin((p) => (p.length >= 4 ? p : p + d));
     setAuthError("");
+  }
+
+  function parseSerials(raw: string): string[] {
+    return raw
+      .toUpperCase()
+      .split(/[\s,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  function addTicketSerials(raw: string) {
+    const next = parseSerials(raw);
+    if (!next.length) return;
+    setTicketSerials((prev) => {
+      const seen = new Set(prev);
+      const merged = prev.slice();
+      for (const s of next) {
+        if (!seen.has(s)) {
+          seen.add(s);
+          merged.push(s);
+        }
+      }
+      return merged;
+    });
+    setTicketSerialDraft("");
+    setNotice("");
   }
 
   useEffect(() => {
@@ -471,14 +498,40 @@ export default function ShopTracker() {
                     <option>Clean</option>
                   </select>
                 </label>
-                <label>
-                  A#
-                  <input
-                    value={ticketSerial}
-                    onChange={(e) => setTicketSerial(e.target.value.toUpperCase())}
-                    placeholder="A-1234"
-                  />
-                </label>
+                <div>
+                  <p className="section-label">A# / serials</p>
+                  <p className="muted">Add one or paste several (comma / space / new line).</p>
+                  {ticketSerials.length > 0 ? (
+                    <div className="chip-row">
+                      {ticketSerials.map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          className="chip on"
+                          onClick={() => setTicketSerials((prev) => prev.filter((x) => x !== s))}
+                        >
+                          {s} ×
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div className="bulk-row">
+                    <input
+                      value={ticketSerialDraft}
+                      onChange={(e) => setTicketSerialDraft(e.target.value.toUpperCase())}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addTicketSerials(ticketSerialDraft);
+                        }
+                      }}
+                      placeholder="e.g. A-6501, A-6502"
+                    />
+                    <button type="button" onClick={() => addTicketSerials(ticketSerialDraft)}>
+                      Add A#
+                    </button>
+                  </div>
+                </div>
                 <label>
                   Location
                   <select value={ticketLoc} onChange={(e) => setTicketLoc(e.target.value)}>
@@ -506,11 +559,21 @@ export default function ShopTracker() {
                 </label>
                 <button
                   type="button"
-                  disabled={busy || !ticketSerial.trim()}
+                  disabled={
+                    busy ||
+                    (ticketSerials.length === 0 && !parseSerials(ticketSerialDraft).length)
+                  }
                   onClick={async () => {
                     setBusy(true);
                     setNotice("");
                     try {
+                      const serials = Array.from(
+                        new Set([...ticketSerials, ...parseSerials(ticketSerialDraft)]),
+                      );
+                      if (!serials.length) {
+                        setNotice("Add at least one A#");
+                        return;
+                      }
                       let photoId: string | null = null;
                       if (ticketPhoto) {
                         const form = new FormData();
@@ -523,7 +586,7 @@ export default function ShopTracker() {
                       }
                       const ok = await runAction({
                         action: "save_ticket",
-                        serial: ticketSerial.trim(),
+                        serials,
                         direction: ticketDir,
                         condition: ticketCond,
                         location: ticketLoc,
@@ -532,7 +595,8 @@ export default function ShopTracker() {
                         photoId,
                       });
                       if (ok) {
-                        setTicketSerial("");
+                        setTicketSerials([]);
+                        setTicketSerialDraft("");
                         setTicketBay("");
                         setTicketNotes("");
                         setTicketPhoto(null);
