@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   HOME_TABS,
   LOCATIONS,
+  agingFlag,
+  daysInShop,
   type HomeTab,
   type Jar,
   type ShopState,
@@ -11,9 +13,17 @@ import {
   type TicketDirection,
 } from "@/lib/types";
 
-type SessionUser = { id: string; name: string; role: "admin" | "tech" };
+type SessionUser = { id: string; name: string; role: "admin" | "tech" | "guest" };
 
 const emptyState: ShopState = { jars: [], tickets: [], groups: [] };
+
+const tabShort: Record<HomeTab, string> = {
+  "Dirty incoming": "Dirty",
+  Inspection: "Inspect",
+  "Build/redress": "Build",
+  "Test & quality": "Test",
+  "Redressed/field ready": "Ready",
+};
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -29,6 +39,21 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
+function formatMoved(j: Jar) {
+  if (!j.lastMovedBy) return "";
+  const when = j.lastMovedAt ? new Date(j.lastMovedAt) : null;
+  const stamp =
+    when && Number.isFinite(when.getTime())
+      ? when.toLocaleString("en-US", {
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        })
+      : "";
+  return stamp ? `${j.lastMovedBy} · ${stamp}` : j.lastMovedBy;
+}
+
 export default function ShopTracker() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [boot, setBoot] = useState(true);
@@ -37,11 +62,12 @@ export default function ShopTracker() {
   const [state, setState] = useState<ShopState>(emptyState);
   const [tab, setTab] = useState<HomeTab>("Dirty incoming");
   const [search, setSearch] = useState("");
+  const [shopFilter, setShopFilter] = useState<string>("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [screen, setScreen] = useState<"home" | "ticket" | "asset">("home");
+  const [screen, setScreen] = useState<"home" | "ticket" | "asset" | "scan">("home");
 
   const [ticketDir, setTicketDir] = useState<TicketDirection>("Incoming");
   const [ticketCond, setTicketCond] = useState<TicketCondition>("Dirty");
@@ -57,7 +83,13 @@ export default function ShopTracker() {
   const [assetLoc, setAssetLoc] = useState<string>(LOCATIONS[0]);
   const [bulkBay, setBulkBay] = useState("");
   const [groupName, setGroupName] = useState("");
+  const [scanTarget, setScanTarget] = useState<"find" | "ticket">("find");
+  const [scanError, setScanError] = useState("");
+
   const searchRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const scanLoopRef = useRef<number | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
   const refresh = useCallback(async () => {
     const next = await apiJson<ShopState>("/api/shop");
@@ -91,22 +123,48 @@ export default function ShopTracker() {
     return () => window.clearInterval(id);
   }, [user, refresh]);
 
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("jartec-shop-filter");
+      if (saved && (LOCATIONS as readonly string[]).includes(saved)) setShopFilter(saved);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const scopedJars = useMemo(() => {
+    if (!shopFilter) return state.jars;
+    return state.jars.filter((j) => j.location === shopFilter);
+  }, [state.jars, shopFilter]);
+
   const counts = useMemo(() => {
     const map: Record<string, number> = {};
     for (const t of HOME_TABS) map[t] = 0;
-    for (const j of state.jars) map[j.status] = (map[j.status] || 0) + 1;
+    for (const j of scopedJars) map[j.status] = (map[j.status] || 0) + 1;
     return map;
-  }, [state.jars]);
+  }, [scopedJars]);
+
+  const aging = useMemo(() => {
+    let agingCount = 0;
+    let overdueCount = 0;
+    for (const j of scopedJars) {
+      const flag = agingFlag(j.receivedAt);
+      if (flag === "Overdue") overdueCount += 1;
+      else if (flag === "Aging") agingCount += 1;
+    }
+    return { agingCount, overdueCount };
+  }, [scopedJars]);
 
   const visibleJars = useMemo(() => {
     const q = search.trim().toUpperCase();
-    const list = state.jars;
+    let list = scopedJars;
     if (q) {
       return list.filter(
         (j) =>
           j.serial.toUpperCase().includes(q) ||
           j.customer.toUpperCase().includes(q) ||
-          j.bay.toUpperCase().includes(q),
+          j.bay.toUpperCase().includes(q) ||
+          j.location.toUpperCase().includes(q),
       );
     }
     if (groupFilter) {
@@ -117,7 +175,95 @@ export default function ShopTracker() {
       }
     }
     return list.filter((j) => j.status === tab);
-  }, [state, tab, search, groupFilter]);
+  }, [scopedJars, state.groups, tab, search, groupFilter]);
+
+  const readyCount = useMemo(
+    () => scopedJars.filter((j) => j.status === "Redressed/field ready").length,
+    [scopedJars],
+  );
+
+  function stopScan() {
+    if (scanLoopRef.current != null) {
+      window.cancelAnimationFrame(scanLoopRef.current);
+      scanLoopRef.current = null;
+    }
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+  }
+
+  useEffect(() => () => stopScan(), []);
+
+  function applyScan(raw: string) {
+    const serial = raw.trim().toUpperCase();
+    if (!serial) return;
+    if (scanTarget === "ticket") {
+      addTicketSerials(serial);
+      setScreen("ticket");
+      setNotice(`Scanned ${serial}`);
+    } else {
+      setSearch(serial);
+      setGroupFilter(null);
+      setScreen("home");
+      setNotice(`Find ${serial}`);
+      window.setTimeout(() => searchRef.current?.focus(), 50);
+    }
+    stopScan();
+  }
+
+  async function startScan(target: "find" | "ticket") {
+    setScanTarget(target);
+    setScanError("");
+    setScreen("scan");
+    stopScan();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      const video = videoRef.current;
+      if (!video) return;
+      video.srcObject = stream;
+      await video.play();
+
+      const Detector = (window as unknown as { BarcodeDetector?: new (opts: { formats: string[] }) => {
+        detect: (source: HTMLVideoElement) => Promise<Array<{ rawValue: string }>>;
+      } }).BarcodeDetector;
+
+      if (!Detector) {
+        setScanError("Live scan needs Chrome/Edge. Type or paste the A# below, or use a wedge scanner.");
+        return;
+      }
+
+      const detector = new Detector({
+        formats: ["code_128", "code_39", "ean_13", "ean_8", "qr_code", "upc_a", "upc_e"],
+      });
+
+      const tick = async () => {
+        if (!videoRef.current || videoRef.current.readyState < 2) {
+          scanLoopRef.current = window.requestAnimationFrame(() => {
+            void tick();
+          });
+          return;
+        }
+        try {
+          const codes = await detector.detect(videoRef.current);
+          if (codes[0]?.rawValue) {
+            applyScan(codes[0].rawValue);
+            return;
+          }
+        } catch {
+          /* keep looping */
+        }
+        scanLoopRef.current = window.requestAnimationFrame(() => {
+          void tick();
+        });
+      };
+      void tick();
+    } catch {
+      setScanError("Camera blocked. Allow camera, or type the A#.");
+    }
+  }
 
   function toggleSelect(id: string) {
     setSelected((prev) => {
@@ -151,6 +297,25 @@ export default function ShopTracker() {
     }
   }
 
+  async function signInGuest() {
+    setAuthError("");
+    setBusy(true);
+    try {
+      const res = await apiJson<{ user: SessionUser }>("/api/auth", {
+        method: "POST",
+        body: JSON.stringify({ action: "guest" }),
+      });
+      setUser(res.user);
+      setPin("");
+      setSelected(new Set());
+      await refresh();
+    } catch (e) {
+      setAuthError(e instanceof Error ? e.message : "Guest sign-in failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function signOut() {
     await apiJson("/api/auth", { method: "POST", body: JSON.stringify({ action: "logout" }) });
     setUser(null);
@@ -162,13 +327,14 @@ export default function ShopTracker() {
     setBusy(true);
     setNotice("");
     try {
-      const res = await apiJson<{ state?: ShopState; error?: string }>("/api/shop", {
+      const res = await apiJson<{ state?: ShopState; shipped?: number; error?: string }>("/api/shop", {
         method: "POST",
         body: JSON.stringify(body),
       });
       if (res.state) setState(res.state);
       else await refresh();
       setSelected(new Set());
+      if (typeof res.shipped === "number") setNotice(`Shipped ${res.shipped} Ready tool(s)`);
       return true;
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "Action failed");
@@ -224,6 +390,10 @@ export default function ShopTracker() {
     );
   }
 
+  const isGuest = user?.role === "guest";
+  const isAdmin = user?.role === "admin";
+  const canMutateBoard = Boolean(user && user.role !== "guest");
+
   if (!user) {
     return (
       <main className="shell signin">
@@ -253,18 +423,19 @@ export default function ShopTracker() {
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            className="guest-enter"
+            disabled={busy}
+            onClick={() => void signInGuest()}
+          >
+            Continue as Guest
+          </button>
+          <p className="muted guest-hint">View board · create Incoming/Outgoing Dirty or Clean tickets only</p>
         </div>
       </main>
     );
   }
-
-  const tabShort: Record<HomeTab, string> = {
-    "Dirty incoming": "Dirty",
-    Inspection: "Inspect",
-    "Build/redress": "Build",
-    "Test & quality": "Test",
-    "Redressed/field ready": "Ready",
-  };
 
   return (
     <main className="shell">
@@ -272,21 +443,17 @@ export default function ShopTracker() {
         <div>
           <p className="brand">JARTEC</p>
           <p className="muted">
-            {user.name.split(" ")[0]} · {user.role === "admin" ? "Admin" : "Tech"}
+            {user.name.split(" ")[0]} ·{" "}
+            {user.role === "admin" ? "Admin" : user.role === "guest" ? "Guest (view + tickets)" : "Tech"}
           </p>
         </div>
         <div className="app-bar-actions">
-          {user.role === "admin" ? (
+          {isAdmin ? (
             <button type="button" className="ghost desk-only" onClick={() => setScreen("asset")}>
               Asset
             </button>
           ) : null}
-          <button
-            type="button"
-            className="ghost desk-only"
-            onClick={() => void refresh()}
-            disabled={busy}
-          >
+          <button type="button" className="ghost desk-only" onClick={() => void refresh()} disabled={busy}>
             Sync
           </button>
           <button type="button" className="ghost" onClick={() => void signOut()}>
@@ -295,7 +462,68 @@ export default function ShopTracker() {
         </div>
       </header>
 
-      <div className="search-row">
+      <div className="shop-filter">
+        <label>
+          <span className="section-label">Shop</span>
+          <select
+            value={shopFilter}
+            onChange={(e) => {
+              const v = e.target.value;
+              setShopFilter(v);
+              try {
+                if (v) localStorage.setItem("jartec-shop-filter", v);
+                else localStorage.removeItem("jartec-shop-filter");
+              } catch {
+                /* ignore */
+              }
+              setSelected(new Set());
+            }}
+            aria-label="Shop location filter"
+          >
+            <option value="">All shops</option>
+            {LOCATIONS.map((l) => (
+              <option key={l} value={l}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {(aging.agingCount > 0 || aging.overdueCount > 0) && (
+        <section className="aging-strip" aria-live="polite">
+          {aging.overdueCount > 0 ? (
+            <button
+              type="button"
+              className="aging overdue"
+              onClick={() => {
+                setSearch("");
+                setGroupFilter(null);
+                setNotice(`${aging.overdueCount} overdue (21+ days)`);
+              }}
+            >
+              <strong>{aging.overdueCount}</strong>
+              <span>Overdue 21d+</span>
+            </button>
+          ) : null}
+          {aging.agingCount > 0 ? (
+            <button
+              type="button"
+              className="aging warn"
+              onClick={() => {
+                setSearch("");
+                setGroupFilter(null);
+                setNotice(`${aging.agingCount} aging (14–20 days)`);
+              }}
+            >
+              <strong>{aging.agingCount}</strong>
+              <span>Aging 14d+</span>
+            </button>
+          ) : null}
+        </section>
+      )}
+
+      <div className="search-row with-scan">
         <input
           ref={searchRef}
           value={search}
@@ -309,6 +537,9 @@ export default function ShopTracker() {
           autoCapitalize="characters"
           autoCorrect="off"
         />
+        <button type="button" className="scan-btn" onClick={() => void startScan("find")}>
+          Scan
+        </button>
       </div>
 
       <nav className="tabs" aria-label="Workflow status">
@@ -330,6 +561,31 @@ export default function ShopTracker() {
         ))}
       </nav>
 
+      {canMutateBoard && tab === "Redressed/field ready" && !search && !groupFilter ? (
+        <section className="ship-ready">
+          <button
+            type="button"
+            disabled={busy || readyCount === 0}
+            onClick={() =>
+              void runAction({
+                action: "ship_ready",
+                location: shopFilter || undefined,
+                ids: selected.size
+                  ? [...selected]
+                  : scopedJars.filter((j) => j.status === "Redressed/field ready").map((j) => j.id),
+              })
+            }
+          >
+            Ship Ready list{readyCount ? ` (${selected.size || readyCount})` : ""}
+          </button>
+          <p className="muted">Creates outgoing clean tickets and clears those tools from the board.</p>
+        </section>
+      ) : null}
+
+      {isGuest ? (
+        <p className="muted guest-banner">Guest mode — view only. You can create Incoming/Outgoing Dirty or Clean tickets.</p>
+      ) : null}
+
       {state.groups.length > 0 ? (
         <section className="groups">
           <p className="section-label">Saved groups</p>
@@ -342,13 +598,13 @@ export default function ShopTracker() {
                 onClick={() => {
                   setGroupFilter(g.id);
                   setSearch("");
-                  setSelected(new Set(g.jarIds));
+                  if (canMutateBoard) setSelected(new Set(g.jarIds));
                 }}
               >
                 {g.name} ({g.jarIds.length})
               </button>
             ))}
-            {groupFilter ? (
+            {canMutateBoard && groupFilter ? (
               <button
                 type="button"
                 className="chip"
@@ -364,7 +620,7 @@ export default function ShopTracker() {
         </section>
       ) : null}
 
-      {selected.size > 0 ? (
+      {canMutateBoard && selected.size > 0 ? (
         <section className="bulk">
           <p>
             {selected.size} selected{" "}
@@ -399,11 +655,7 @@ export default function ShopTracker() {
                 </option>
               ))}
             </select>
-            <input
-              value={bulkBay}
-              onChange={(e) => setBulkBay(e.target.value)}
-              placeholder="Set bay"
-            />
+            <input value={bulkBay} onChange={(e) => setBulkBay(e.target.value)} placeholder="Set bay" />
             <button
               type="button"
               disabled={busy || !bulkBay.trim()}
@@ -440,7 +692,7 @@ export default function ShopTracker() {
         </section>
       ) : null}
 
-      {notice ? <p className="error">{notice}</p> : null}
+      {notice ? <p className="notice">{notice}</p> : null}
 
       <section className="queue">
         <div className="queue-head">
@@ -456,15 +708,20 @@ export default function ShopTracker() {
                 key={j.id}
                 jar={j}
                 checked={selected.has(j.id)}
+                selectable={canMutateBoard}
                 onToggle={() => toggleSelect(j.id)}
-                onAdvance={() => void runAction({ action: "advance_jars", ids: [j.id] })}
+                onAdvance={
+                  canMutateBoard
+                    ? () => void runAction({ action: "advance_jars", ids: [j.id] })
+                    : undefined
+                }
               />
             ))}
           </ul>
         )}
       </section>
 
-      {user.role === "admin" ? (
+      {isAdmin ? (
         <section className="admin-foot">
           <button
             type="button"
@@ -507,14 +764,21 @@ export default function ShopTracker() {
           <strong>Ticket</strong>
           <span>New</span>
         </button>
-        <button
-          type="button"
-          disabled={busy || selected.size === 0}
-          onClick={() => void runAction({ action: "advance_jars", ids: [...selected] })}
-        >
-          <strong>Advance</strong>
-          <span>{selected.size ? `${selected.size}` : "—"}</span>
-        </button>
+        {canMutateBoard ? (
+          <button
+            type="button"
+            disabled={busy || selected.size === 0}
+            onClick={() => void runAction({ action: "advance_jars", ids: [...selected] })}
+          >
+            <strong>Advance</strong>
+            <span>{selected.size ? `${selected.size}` : "—"}</span>
+          </button>
+        ) : (
+          <button type="button" disabled title="Staff only">
+            <strong>Advance</strong>
+            <span>Guest</span>
+          </button>
+        )}
         <button
           type="button"
           className={tab === "Redressed/field ready" && !groupFilter && !search ? "on" : ""}
@@ -535,12 +799,46 @@ export default function ShopTracker() {
       {screen !== "home" ? (
         <div className="modal" role="dialog" aria-modal>
           <div className="modal-card">
-            <button type="button" className="ghost close" onClick={() => setScreen("home")}>
+            <button
+              type="button"
+              className="ghost close"
+              onClick={() => {
+                stopScan();
+                setScreen("home");
+              }}
+            >
               Close
             </button>
+
+            {screen === "scan" ? (
+              <>
+                <h2>Scan A#</h2>
+                <p className="muted">Point at the nameplate barcode / QR. Or type below.</p>
+                <video ref={videoRef} className="scan-video" muted playsInline />
+                {scanError ? <p className="error">{scanError}</p> : null}
+                <label>
+                  Manual / wedge scanner
+                  <input
+                    autoFocus
+                    placeholder="Scan or type A#"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        applyScan((e.target as HTMLInputElement).value);
+                        (e.target as HTMLInputElement).value = "";
+                      }
+                    }}
+                  />
+                </label>
+              </>
+            ) : null}
+
             {screen === "ticket" ? (
               <>
                 <h2>New ticket</h2>
+                {isGuest ? (
+                  <p className="muted">Guest tickets: Incoming or Outgoing, Dirty or Clean.</p>
+                ) : null}
                 <label>
                   Direction
                   <select
@@ -548,7 +846,7 @@ export default function ShopTracker() {
                     onChange={(e) => {
                       const v = e.target.value as TicketDirection;
                       setTicketDir(v);
-                      if (v === "Outgoing") setTicketCond("Clean");
+                      if (v === "Outgoing" && !isGuest) setTicketCond("Clean");
                     }}
                   >
                     <option>Incoming</option>
@@ -559,7 +857,7 @@ export default function ShopTracker() {
                   Condition
                   <select
                     value={ticketCond}
-                    disabled={ticketDir === "Outgoing"}
+                    disabled={ticketDir === "Outgoing" && !isGuest}
                     onChange={(e) => setTicketCond(e.target.value as TicketCondition)}
                   >
                     <option>Dirty</option>
@@ -568,7 +866,7 @@ export default function ShopTracker() {
                 </label>
                 <div>
                   <p className="section-label">A# / serials</p>
-                  <p className="muted">Add one or paste several (comma / space / new line).</p>
+                  <p className="muted">Add one, paste several, or scan.</p>
                   {ticketSerials.length > 0 ? (
                     <div className="chip-row">
                       {ticketSerials.map((s) => (
@@ -597,6 +895,9 @@ export default function ShopTracker() {
                     />
                     <button type="button" onClick={() => addTicketSerials(ticketSerialDraft)}>
                       Add A#
+                    </button>
+                    <button type="button" className="ghost" onClick={() => void startScan("ticket")}>
+                      Scan
                     </button>
                   </div>
                 </div>
@@ -628,8 +929,7 @@ export default function ShopTracker() {
                 <button
                   type="button"
                   disabled={
-                    busy ||
-                    (ticketSerials.length === 0 && !parseSerials(ticketSerialDraft).length)
+                    busy || (ticketSerials.length === 0 && !parseSerials(ticketSerialDraft).length)
                   }
                   onClick={async () => {
                     setBusy(true);
@@ -735,36 +1035,55 @@ export default function ShopTracker() {
 function JarRow({
   jar,
   checked,
+  selectable = true,
   onToggle,
   onAdvance,
 }: {
   jar: Jar;
   checked: boolean;
+  selectable?: boolean;
   onToggle: () => void;
-  onAdvance: () => void;
+  onAdvance?: () => void;
 }) {
+  const days = daysInShop(jar.receivedAt);
+  const flag = agingFlag(jar.receivedAt);
+  const moved = formatMoved(jar);
   return (
     <li className={checked ? "jar on" : "jar"}>
-      <label className="check">
-        <input type="checkbox" checked={checked} onChange={onToggle} />
-        <span />
-      </label>
+      {selectable ? (
+        <label className="check">
+          <input type="checkbox" checked={checked} onChange={onToggle} />
+          <span />
+        </label>
+      ) : (
+        <span className="check" aria-hidden />
+      )}
       <div className="jar-body">
         <div className="jar-top">
-          <strong>{jar.serial}</strong>
+          <strong>
+            {jar.serial}
+            {flag ? <em className={flag === "Overdue" ? "flag overdue" : "flag aging"}> · {flag}</em> : null}
+          </strong>
           <span className="muted">{jar.status}</span>
         </div>
         <p>
-          {jar.jarType} · {jar.mechanism}
+          {jar.jarType} · {jar.mechanism} · {days}d
         </p>
         <p className="muted">
           {jar.customer} · {jar.location}
           {jar.bay ? ` · ${jar.bay}` : ""}
         </p>
+        {moved ? <p className="moved">Last: {moved}</p> : null}
       </div>
-      <button type="button" className="ghost" onClick={onAdvance}>
-        Advance
-      </button>
+      {onAdvance ? (
+        <button type="button" className="ghost" onClick={onAdvance}>
+          Advance
+        </button>
+      ) : (
+        <span className="muted" style={{ fontSize: "0.75rem" }}>
+          View
+        </span>
+      )}
     </li>
   );
 }

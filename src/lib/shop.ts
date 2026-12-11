@@ -22,6 +22,8 @@ type JarRow = {
   bay: string;
   received_at: string;
   is_sample: boolean;
+  last_moved_by?: string | null;
+  last_moved_at?: string | Date | null;
 };
 
 type TicketRow = {
@@ -43,6 +45,11 @@ function mapJar(r: JarRow): Jar {
     typeof r.received_at === "string"
       ? r.received_at.slice(0, 10)
       : new Date(r.received_at).toISOString().slice(0, 10);
+  const movedAt = r.last_moved_at
+    ? typeof r.last_moved_at === "string"
+      ? r.last_moved_at
+      : new Date(r.last_moved_at).toISOString()
+    : undefined;
   return {
     id: r.id,
     serial: r.serial,
@@ -53,6 +60,8 @@ function mapJar(r: JarRow): Jar {
     location: r.location,
     bay: r.bay || "",
     receivedAt: received,
+    lastMovedBy: r.last_moved_by || undefined,
+    lastMovedAt: movedAt,
     isSample: !!r.is_sample,
   };
 }
@@ -76,13 +85,19 @@ function mapTicket(r: TicketRow): Ticket {
   };
 }
 
+async function ensureSchema() {
+  await sql(`alter table jars add column if not exists last_moved_by text not null default ''`);
+  await sql(`alter table jars add column if not exists last_moved_at timestamptz`);
+}
+
 async function ensureSeeded() {
+  await ensureSchema();
   const rows = await sql<{ c: string }>("select count(*)::text as c from jars");
   if (Number(rows[0]?.c || 0) > 0) return;
   for (const j of SAMPLE_JARS) {
     await sql(
-      `insert into jars (id, serial, jar_type, mechanism, customer, status, location, bay, received_at, is_sample)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+      `insert into jars (id, serial, jar_type, mechanism, customer, status, location, bay, received_at, is_sample, last_moved_by, last_moved_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
        on conflict (serial) do nothing`,
       [
         j.id,
@@ -95,6 +110,8 @@ async function ensureSeeded() {
         j.bay,
         j.receivedAt,
         j.isSample ?? false,
+        j.lastMovedBy || "",
+        j.lastMovedAt || null,
       ],
     );
   }
@@ -129,9 +146,10 @@ export async function getShopState(): Promise<ShopState> {
 }
 
 export async function upsertJar(jar: Jar) {
+  await ensureSchema();
   await sql(
-    `insert into jars (id, serial, jar_type, mechanism, customer, status, location, bay, received_at, is_sample, updated_at)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now())
+    `insert into jars (id, serial, jar_type, mechanism, customer, status, location, bay, received_at, is_sample, last_moved_by, last_moved_at, updated_at)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
      on conflict (id) do update set
        serial = excluded.serial,
        jar_type = excluded.jar_type,
@@ -142,6 +160,8 @@ export async function upsertJar(jar: Jar) {
        bay = excluded.bay,
        received_at = excluded.received_at,
        is_sample = excluded.is_sample,
+       last_moved_by = excluded.last_moved_by,
+       last_moved_at = excluded.last_moved_at,
        updated_at = now()`,
     [
       jar.id,
@@ -154,6 +174,8 @@ export async function upsertJar(jar: Jar) {
       jar.bay,
       jar.receivedAt,
       jar.isSample ?? false,
+      jar.lastMovedBy || "",
+      jar.lastMovedAt || null,
     ],
   );
 }
@@ -200,20 +222,36 @@ export async function getPhoto(id: string) {
 
 export async function bulkUpdateJars(
   ids: string[],
-  patch: { status?: HomeTab; bay?: string },
+  patch: { status?: HomeTab; bay?: string; movedBy?: string },
 ) {
   if (ids.length === 0) return;
+  await ensureSchema();
+  const movedBy = patch.movedBy?.trim() || "";
   if (patch.status) {
-    await sql(
-      `update jars set status = $1, updated_at = now() where id = any($2::text[])`,
-      [patch.status, ids],
-    );
+    if (movedBy) {
+      await sql(
+        `update jars set status = $1, last_moved_by = $2, last_moved_at = now(), updated_at = now() where id = any($3::text[])`,
+        [patch.status, movedBy, ids],
+      );
+    } else {
+      await sql(
+        `update jars set status = $1, updated_at = now() where id = any($2::text[])`,
+        [patch.status, ids],
+      );
+    }
   }
   if (patch.bay !== undefined) {
-    await sql(
-      `update jars set bay = $1, updated_at = now() where id = any($2::text[])`,
-      [patch.bay, ids],
-    );
+    if (movedBy) {
+      await sql(
+        `update jars set bay = $1, last_moved_by = $2, last_moved_at = now(), updated_at = now() where id = any($3::text[])`,
+        [patch.bay, movedBy, ids],
+      );
+    } else {
+      await sql(
+        `update jars set bay = $1, updated_at = now() where id = any($2::text[])`,
+        [patch.bay, ids],
+      );
+    }
   }
 }
 

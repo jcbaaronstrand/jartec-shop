@@ -1,4 +1,4 @@
-export type Role = "admin" | "tech";
+export type Role = "admin" | "tech" | "guest";
 export type HomeTab =
   | "Dirty incoming"
   | "Inspection"
@@ -18,8 +18,13 @@ export type Jar = {
   location: string;
   bay: string;
   receivedAt: string;
+  lastMovedBy?: string;
+  lastMovedAt?: string;
   isSample?: boolean;
 };
+
+export const AGING_DAYS = 14;
+export const OVERDUE_DAYS = 21;
 
 export type ToolGroup = {
   id: string;
@@ -161,4 +166,18 @@ export function today() {
 
 export function uid(prefix: string) {
   return prefix + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+export function daysInShop(receivedAt: string, asOf = today()): number {
+  const a = Date.parse(receivedAt + "T12:00:00");
+  const b = Date.parse(asOf + "T12:00:00");
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
+  return Math.max(0, Math.round((b - a) / 86400000));
+}
+
+export function agingFlag(receivedAt: string, asOf = today()): "" | "Aging" | "Overdue" {
+  const d = daysInShop(receivedAt, asOf);
+  if (d >= OVERDUE_DAYS) return "Overdue";
+  if (d >= AGING_DAYS) return "Aging";
+  return "";
 }

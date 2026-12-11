@@ -38,7 +38,17 @@ export function getShopUsers(): ShopUser[] {
   ];
 }
 
+export const GUEST_USER: SessionUser = {
+  id: "guest",
+  name: "Guest",
+  role: "guest",
+};
+
 export function findUserByPin(pin: string): ShopUser | undefined {
   const cleaned = pin.replace(/\D/g, "").slice(0, 4);
   return getShopUsers().find((u) => u.pin === cleaned);
+}
+
+export function isStaffRole(role: Role): boolean {
+  return role === "admin" || role === "tech";
 }

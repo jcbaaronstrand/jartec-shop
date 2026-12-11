@@ -3,6 +3,7 @@ import {
   SESSION_COOKIE,
   createSessionToken,
   getSession,
+  loginAsGuest,
   loginWithPin,
   sessionCookieOptions,
 } from "@/lib/auth";
@@ -26,6 +27,13 @@ export async function POST(request: Request) {
     if (body.action === "logout") {
       const res = NextResponse.json({ ok: true });
       res.cookies.set(SESSION_COOKIE, "", { ...sessionCookieOptions(0), maxAge: 0 });
+      return res;
+    }
+
+    if (body.action === "guest") {
+      const user = loginAsGuest();
+      const res = NextResponse.json({ ok: true, user });
+      res.cookies.set(SESSION_COOKIE, createSessionToken(user), sessionCookieOptions());
       return res;
     }
 

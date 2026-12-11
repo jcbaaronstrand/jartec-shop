@@ -57,6 +57,14 @@ export async function POST(request: Request) {
     const body = (await request.json()) as ActionBody;
     const action = body.action;
 
+    // Guests are view-only except creating incoming/outgoing dirty/clean tickets.
+    if (session.role === "guest" && action !== "save_ticket") {
+      return NextResponse.json(
+        { error: "Guest can only create tickets (view + ticket)" },
+        { status: 403 },
+      );
+    }
+
     if (action === "create_asset") {
       if (session.role !== "admin") {
         return NextResponse.json({ error: "Admin only" }, { status: 403 });
@@ -79,6 +87,8 @@ export async function POST(request: Request) {
         location: String(body.location || ""),
         bay: String(body.bay || ""),
         receivedAt: today(),
+        lastMovedBy: session.name,
+        lastMovedAt: new Date().toISOString(),
       };
       await upsertJar(jar);
       return NextResponse.json({ ok: true, jar, state: await getShopState() });
@@ -109,7 +119,8 @@ export async function POST(request: Request) {
       if (serials.length === 0) {
         return NextResponse.json({ error: "Add at least one A#" }, { status: 400 });
       }
-      if (direction === "Outgoing" && condition !== "Clean") {
+      // Staff outgoing stays Clean-only; guests may log Dirty or Clean outbounds.
+      if (direction === "Outgoing" && condition !== "Clean" && session.role !== "guest") {
         return NextResponse.json({ error: "Outgoing must be Clean" }, { status: 400 });
       }
 
@@ -122,6 +133,7 @@ export async function POST(request: Request) {
 
       const tickets: Ticket[] = [];
       const blocked: string[] = [];
+      const canRegisterUnknown = session.role === "admin" || session.role === "guest";
 
       for (const serial of serials) {
         const existing = await findJarBySerial(serial);
@@ -142,8 +154,10 @@ export async function POST(request: Request) {
             location,
             bay: bay || existing.bay,
             receivedAt: today(),
+            lastMovedBy: actorName,
+            lastMovedAt: new Date().toISOString(),
           });
-        } else if (session.role !== "admin") {
+        } else if (!canRegisterUnknown) {
           blocked.push(serial);
           continue;
         } else {
@@ -158,6 +172,8 @@ export async function POST(request: Request) {
             location,
             bay,
             receivedAt: today(),
+            lastMovedBy: actorName,
+            lastMovedAt: new Date().toISOString(),
           });
         }
 
@@ -204,7 +220,7 @@ export async function POST(request: Request) {
       if (!ids.length || !(HOME_TABS as string[]).includes(status)) {
         return NextResponse.json({ error: "Bad request" }, { status: 400 });
       }
-      await bulkUpdateJars(ids, { status });
+      await bulkUpdateJars(ids, { status, movedBy: session.name });
       return NextResponse.json({ ok: true, state: await getShopState() });
     }
 
@@ -217,7 +233,7 @@ export async function POST(request: Request) {
         const j = byId.get(id);
         if (!j) continue;
         const next = NEXT_TAB[j.status];
-        if (next) await bulkUpdateJars([id], { status: next });
+        if (next) await bulkUpdateJars([id], { status: next, movedBy: session.name });
       }
       return NextResponse.json({ ok: true, state: await getShopState() });
     }
@@ -228,8 +244,46 @@ export async function POST(request: Request) {
       if (!ids.length || !bay) {
         return NextResponse.json({ error: "Bay and jars required" }, { status: 400 });
       }
-      await bulkUpdateJars(ids, { bay });
+      await bulkUpdateJars(ids, { bay, movedBy: session.name });
       return NextResponse.json({ ok: true, state: await getShopState() });
+    }
+
+    if (action === "ship_ready") {
+      const location = String(body.location || "").trim();
+      const ids = Array.isArray(body.ids) ? (body.ids as string[]) : [];
+      const state = await getShopState();
+      const ready = state.jars.filter((j) => {
+        if (j.status !== "Redressed/field ready") return false;
+        if (ids.length && !ids.includes(j.id)) return false;
+        if (location && j.location !== location) return false;
+        return true;
+      });
+      if (!ready.length) {
+        return NextResponse.json({ error: "No Ready tools to ship" }, { status: 400 });
+      }
+      const tickets: Ticket[] = [];
+      for (const jar of ready) {
+        await deleteJar(jar.id);
+        const ticket: Ticket = {
+          id: uid("tk"),
+          serial: jar.serial,
+          direction: "Outgoing",
+          condition: "Clean",
+          location: location || jar.location,
+          notes: "Ship from Ready",
+          createdAt: today(),
+          createdBy: session.name,
+          jarId: jar.id,
+        };
+        await insertTicket(ticket);
+        tickets.push(ticket);
+      }
+      return NextResponse.json({
+        ok: true,
+        shipped: tickets.length,
+        tickets,
+        state: await getShopState(),
+      });
     }
 
     if (action === "save_group") {
@@ -263,7 +317,7 @@ export async function POST(request: Request) {
       if (!id || !(HOME_TABS as string[]).includes(status)) {
         return NextResponse.json({ error: "Bad request" }, { status: 400 });
       }
-      await bulkUpdateJars([id], { status });
+      await bulkUpdateJars([id], { status, movedBy: session.name });
       return NextResponse.json({ ok: true, state: await getShopState() });
     }
 
