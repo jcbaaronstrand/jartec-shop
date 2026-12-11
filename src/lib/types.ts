@@ -87,6 +87,9 @@ export function normalizeStatus(status: string): HomeTab {
   return "Dirty incoming";
 }
 
+/** Shop floor home — every jar on the board lives here. */
+export const HOME_SHOP = "McLoud Jar Division";
+
 export const LOCATIONS = [
   "Hobbs",
   "Midland",
@@ -96,6 +99,9 @@ export const LOCATIONS = [
   "Kilgore Rental Shop",
 ] as const;
 
+/** From / to sites used on Logistics tickets (not the McLoud shop floor). */
+export const ROUTE_LOCATIONS = LOCATIONS.filter((l) => l !== HOME_SHOP);
+
 export const SAMPLE_JARS: Jar[] = [
   {
     id: "1",
@@ -104,7 +110,7 @@ export const SAMPLE_JARS: Jar[] = [
     mechanism: "Hydraulic",
     customer: "Red River Energy",
     status: "Build/redress",
-    location: "Hobbs",
+    location: HOME_SHOP,
     bay: "Bay 2 / Stand 4",
     receivedAt: "2026-10-28",
     isSample: true,
@@ -116,7 +122,7 @@ export const SAMPLE_JARS: Jar[] = [
     mechanism: "Mechanical",
     customer: "Gulf Coast Drilling",
     status: "Test & quality",
-    location: "Midland",
+    location: HOME_SHOP,
     bay: "Test bay",
     receivedAt: "2026-09-15",
     isSample: true,
@@ -128,7 +134,7 @@ export const SAMPLE_JARS: Jar[] = [
     mechanism: "Hydro-mechanical",
     customer: "Permian Basin Partners",
     status: "Dirty incoming",
-    location: "Yukon",
+    location: HOME_SHOP,
     bay: "Receiving rack",
     receivedAt: "2026-11-18",
     isSample: true,
@@ -140,7 +146,7 @@ export const SAMPLE_JARS: Jar[] = [
     mechanism: "Hydraulic",
     customer: "Basin Ops",
     status: "Inspection",
-    location: "McLoud Jar Division",
+    location: HOME_SHOP,
     bay: "Bay 1",
     receivedAt: "2026-11-20",
     isSample: true,
@@ -152,7 +158,7 @@ export const SAMPLE_JARS: Jar[] = [
     mechanism: "Hydraulic",
     customer: "Field Ready Stock",
     status: "Redressed/field ready",
-    location: "Kilgore Rental Shop",
+    location: HOME_SHOP,
     bay: "Ready rack A",
     receivedAt: "2026-11-10",
     isSample: true,

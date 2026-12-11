@@ -14,6 +14,7 @@ import {
   upsertJar,
 } from "@/lib/shop";
 import {
+  HOME_SHOP,
   HOME_TABS,
   NEXT_TAB,
   normalizeStatus,
@@ -84,7 +85,7 @@ export async function POST(request: Request) {
         mechanism: String(body.mechanism || "Hydraulic"),
         customer: String(body.customer || "—"),
         status: "Dirty incoming",
-        location: String(body.location || ""),
+        location: HOME_SHOP,
         bay: String(body.bay || ""),
         receivedAt: today(),
         lastMovedBy: session.name,
@@ -111,13 +112,25 @@ export async function POST(request: Request) {
       );
       const direction = body.direction === "Outgoing" ? "Outgoing" : "Incoming";
       const condition = body.condition === "Clean" ? "Clean" : "Dirty";
-      const location = String(body.location || "");
+      // Counterparty site: where incoming tools came FROM, or where outgoing tools go TO.
+      const routeLocation = String(body.location || "").trim();
       const bay = String(body.bay || "").trim();
       const notes = String(body.notes || "").trim();
       const photoId = body.photoId ? String(body.photoId) : null;
       const actorName = session.name;
       if (serials.length === 0) {
         return NextResponse.json({ error: "Add at least one A#" }, { status: 400 });
+      }
+      if (!routeLocation) {
+        return NextResponse.json(
+          {
+            error:
+              direction === "Incoming"
+                ? "Choose where these tools are coming from"
+                : "Choose where these tools are going",
+          },
+          { status: 400 },
+        );
       }
       // Staff outgoing stays Clean-only; guests may log Dirty or Clean outbounds.
       if (direction === "Outgoing" && condition !== "Clean" && session.role !== "guest") {
@@ -135,6 +148,8 @@ export async function POST(request: Request) {
       const blocked: string[] = [];
       // Create Ticket (not Asset) is the intake path — any signed-in role can add new A#s.
       const canRegisterUnknown = true;
+      const routeNote =
+        direction === "Incoming" ? `From: ${routeLocation}` : `To: ${routeLocation}`;
 
       for (const serial of serials) {
         const existing = await findJarBySerial(serial);
@@ -152,7 +167,7 @@ export async function POST(request: Request) {
           await upsertJar({
             ...existing,
             status: nextStatus,
-            location,
+            location: HOME_SHOP,
             bay: bay || existing.bay,
             receivedAt: today(),
             lastMovedBy: actorName,
@@ -170,7 +185,7 @@ export async function POST(request: Request) {
             mechanism: "Hydraulic",
             customer: notes || "Ticket intake",
             status: nextStatus,
-            location,
+            location: HOME_SHOP,
             bay,
             receivedAt: today(),
             lastMovedBy: actorName,
@@ -183,8 +198,8 @@ export async function POST(request: Request) {
           serial,
           direction,
           condition,
-          location,
-          notes: [bay ? `Bay: ${bay}` : "", notes].filter(Boolean).join(" · "),
+          location: routeLocation,
+          notes: [routeNote, bay ? `Bay: ${bay}` : "", notes].filter(Boolean).join(" · "),
           createdAt: today(),
           createdBy: actorName,
           jarId,

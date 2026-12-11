@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  HOME_SHOP,
   HOME_TABS,
   LOCATIONS,
+  ROUTE_LOCATIONS,
   agingFlag,
   daysInShop,
   type HomeTab,
@@ -73,7 +75,7 @@ export default function ShopTracker() {
   const [ticketCond, setTicketCond] = useState<TicketCondition>("Dirty");
   const [ticketSerials, setTicketSerials] = useState<string[]>([]);
   const [ticketSerialDraft, setTicketSerialDraft] = useState("");
-  const [ticketLoc, setTicketLoc] = useState<string>(LOCATIONS[0]);
+  const [ticketLoc, setTicketLoc] = useState<string>(ROUTE_LOCATIONS[0]);
   const [ticketBay, setTicketBay] = useState("");
   const [ticketNotes, setTicketNotes] = useState("");
   const [ticketPhoto, setTicketPhoto] = useState<File | null>(null);
@@ -915,15 +917,31 @@ export default function ShopTracker() {
                   </div>
                 </div>
                 <label>
-                  Location
-                  <select value={ticketLoc} onChange={(e) => setTicketLoc(e.target.value)}>
-                    {LOCATIONS.map((l) => (
-                      <option key={l}>{l}</option>
+                  {ticketDir === "Incoming" ? "Coming from" : "Going to"}
+                  <select
+                    value={ticketLoc}
+                    onChange={(e) => setTicketLoc(e.target.value)}
+                    aria-label={
+                      ticketDir === "Incoming"
+                        ? "Location tools are coming from"
+                        : "Location tools are going to"
+                    }
+                  >
+                    {ROUTE_LOCATIONS.map((l) => (
+                      <option key={l} value={l}>
+                        {l}
+                      </option>
                     ))}
                   </select>
                 </label>
+                <p className="muted">
+                  Shop floor stays <strong>{HOME_SHOP}</strong>
+                  {ticketDir === "Incoming"
+                    ? " — pick where these tools are arriving from."
+                    : " — pick where these tools are shipping to."}
+                </p>
                 <label>
-                  Bay / stand
+                  Bay / stand at {HOME_SHOP}
                   <input value={ticketBay} onChange={(e) => setTicketBay(e.target.value)} />
                 </label>
                 <label>
