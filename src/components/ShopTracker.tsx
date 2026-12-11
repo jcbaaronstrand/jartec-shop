@@ -427,6 +427,15 @@ export default function ShopTracker() {
     if (res.error) setNotice(`Offline sync: ${res.error}`);
   }
 
+  function openStatusTab(next: HomeTab) {
+    setScreen("home");
+    setTab(next);
+    setGroupFilter(null);
+    setSearch("");
+    setSelected(new Set());
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   function openLogistics() {
     setTicketTools([]);
     setTicketSerialDraft("");
@@ -990,14 +999,15 @@ export default function ShopTracker() {
       <nav className="quick-access" aria-label="Quick access">
         <button
           type="button"
-          onClick={() => {
-            setScreen("home");
-            setSearch("");
-            setGroupFilter(null);
-            setSelected(new Set());
-            setTab("Dirty incoming");
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }}
+          className={tab === "Build/redress" && !groupFilter && !search && screen === "home" ? "on" : ""}
+          onClick={() => openStatusTab("Build/redress")}
+        >
+          <strong>Build</strong>
+          <span>{counts["Build/redress"] || 0}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => openStatusTab("Dirty incoming")}
         >
           <strong>Home</strong>
           <span>Queue</span>
@@ -1017,6 +1027,14 @@ export default function ShopTracker() {
           <strong>Logistics</strong>
           <span>Ticket</span>
         </button>
+        <button
+          type="button"
+          className={tab === "Test & quality" && !groupFilter && !search && screen === "home" ? "on" : ""}
+          onClick={() => openStatusTab("Test & quality")}
+        >
+          <strong>Quality</strong>
+          <span>{counts["Test & quality"] || 0}</span>
+        </button>
         {canMutateBoard ? (
           <button
             type="button"
@@ -1034,15 +1052,8 @@ export default function ShopTracker() {
         )}
         <button
           type="button"
-          className={tab === "Redressed/field ready" && !groupFilter && !search ? "on" : ""}
-          onClick={() => {
-            setScreen("home");
-            setTab("Redressed/field ready");
-            setGroupFilter(null);
-            setSearch("");
-            setSelected(new Set());
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }}
+          className={tab === "Redressed/field ready" && !groupFilter && !search && screen === "home" ? "on" : ""}
+          onClick={() => openStatusTab("Redressed/field ready")}
         >
           <strong>Ready</strong>
           <span>{counts["Redressed/field ready"] || 0}</span>

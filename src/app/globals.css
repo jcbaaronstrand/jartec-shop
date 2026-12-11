@@ -851,9 +851,9 @@ label textarea:focus,
   z-index: 30;
   width: min(100%, 720px);
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.28rem;
-  padding: 0.45rem 0.55rem calc(0.45rem + var(--safe-b));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.2rem;
+  padding: 0.45rem 0.4rem calc(0.45rem + var(--safe-b));
   background: color-mix(in srgb, var(--dock) 94%, #000);
   border-top: 1px solid rgba(244, 234, 28, 0.35);
   box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.28);
@@ -877,14 +877,14 @@ label textarea:focus,
 }
 
 .quick-access button strong {
-  font-size: 0.82rem;
+  font-size: 0.72rem;
   font-weight: 800;
   line-height: 1.1;
   color: inherit;
 }
 
 .quick-access button span {
-  font-size: 0.62rem;
+  font-size: 0.58rem;
   color: inherit;
   opacity: 0.85;
 }
