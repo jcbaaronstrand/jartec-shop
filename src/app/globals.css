@@ -640,6 +640,22 @@ label textarea:focus,
   color: var(--ink);
 }
 
+.ticket-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  text-align: left;
+}
+
+.ticket-tools-count {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.ticket-tools .chip-row {
+  margin-bottom: 0.15rem;
+}
+
 .pin-dots {
   display: flex;
   justify-content: center;

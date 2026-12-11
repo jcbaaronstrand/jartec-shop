@@ -133,7 +133,8 @@ export async function POST(request: Request) {
 
       const tickets: Ticket[] = [];
       const blocked: string[] = [];
-      const canRegisterUnknown = session.role === "admin" || session.role === "guest";
+      // Create Ticket (not Asset) is the intake path — any signed-in role can add new A#s.
+      const canRegisterUnknown = true;
 
       for (const serial of serials) {
         const existing = await findJarBySerial(serial);

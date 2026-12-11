@@ -67,7 +67,7 @@ export default function ShopTracker() {
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [screen, setScreen] = useState<"home" | "ticket" | "asset" | "scan">("home");
+  const [screen, setScreen] = useState<"home" | "ticket" | "scan">("home");
 
   const [ticketDir, setTicketDir] = useState<TicketDirection>("Incoming");
   const [ticketCond, setTicketCond] = useState<TicketCondition>("Dirty");
@@ -78,9 +78,6 @@ export default function ShopTracker() {
   const [ticketNotes, setTicketNotes] = useState("");
   const [ticketPhoto, setTicketPhoto] = useState<File | null>(null);
 
-  const [assetSerial, setAssetSerial] = useState("");
-  const [assetBay, setAssetBay] = useState("");
-  const [assetLoc, setAssetLoc] = useState<string>(LOCATIONS[0]);
   const [bulkBay, setBulkBay] = useState("");
   const [groupName, setGroupName] = useState("");
   const [scanTarget, setScanTarget] = useState<"find" | "ticket">("find");
@@ -448,11 +445,6 @@ export default function ShopTracker() {
           </p>
         </div>
         <div className="app-bar-actions">
-          {isAdmin ? (
-            <button type="button" className="ghost desk-only" onClick={() => setScreen("asset")}>
-              Asset
-            </button>
-          ) : null}
           <button type="button" className="ghost desk-only" onClick={() => void refresh()} disabled={busy}>
             Sync
           </button>
@@ -835,9 +827,12 @@ export default function ShopTracker() {
 
             {screen === "ticket" ? (
               <>
-                <h2>New ticket</h2>
+                <h2>Create ticket</h2>
+                <p className="muted">
+                  Use tickets to bring tools in or send them out. Add multiple A#s on one ticket.
+                </p>
                 {isGuest ? (
-                  <p className="muted">Guest tickets: Incoming or Outgoing, Dirty or Clean.</p>
+                  <p className="muted">Guest: Incoming or Outgoing, Dirty or Clean only.</p>
                 ) : null}
                 <label>
                   Direction
@@ -864,23 +859,40 @@ export default function ShopTracker() {
                     <option>Clean</option>
                   </select>
                 </label>
-                <div>
-                  <p className="section-label">A# / serials</p>
-                  <p className="muted">Add one, paste several, or scan.</p>
+                <div className="ticket-tools">
+                  <p className="section-label">Tools on this ticket</p>
+                  <p className="muted">
+                    Add as many A#s as you need — type one and tap Add, paste a list, or scan.
+                  </p>
                   {ticketSerials.length > 0 ? (
-                    <div className="chip-row">
-                      {ticketSerials.map((s) => (
-                        <button
-                          key={s}
-                          type="button"
-                          className="chip on"
-                          onClick={() => setTicketSerials((prev) => prev.filter((x) => x !== s))}
-                        >
-                          {s} ×
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
+                    <>
+                      <p className="ticket-tools-count">
+                        <strong>{ticketSerials.length}</strong> tool{ticketSerials.length === 1 ? "" : "s"} added
+                      </p>
+                      <div className="chip-row">
+                        {ticketSerials.map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            className="chip on"
+                            onClick={() => setTicketSerials((prev) => prev.filter((x) => x !== s))}
+                            aria-label={`Remove ${s}`}
+                          >
+                            {s} ×
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => setTicketSerials([])}
+                      >
+                        Clear all tools
+                      </button>
+                    </>
+                  ) : (
+                    <p className="muted">No tools yet — add the first A# below.</p>
+                  )}
                   <div className="bulk-row">
                     <input
                       value={ticketSerialDraft}
@@ -891,10 +903,11 @@ export default function ShopTracker() {
                           addTicketSerials(ticketSerialDraft);
                         }
                       }}
-                      placeholder="e.g. A-6501, A-6502"
+                      placeholder="A-6501 or A-6501, A-6502, A-6503"
+                      aria-label="Add tool A numbers"
                     />
                     <button type="button" onClick={() => addTicketSerials(ticketSerialDraft)}>
-                      Add A#
+                      Add tools
                     </button>
                     <button type="button" className="ghost" onClick={() => void startScan("ticket")}>
                       Scan
@@ -977,54 +990,15 @@ export default function ShopTracker() {
                     }
                   }}
                 >
-                  Save ticket
+                  {(() => {
+                    const n = new Set([...ticketSerials, ...parseSerials(ticketSerialDraft)]).size;
+                    return n > 1 ? `Save ticket (${n} tools)` : "Save ticket";
+                  })()}
                 </button>
               </>
             ) : null}
 
-            {screen === "asset" ? (
-              <>
-                <h2>New asset (Admin)</h2>
-                <label>
-                  A#
-                  <input
-                    value={assetSerial}
-                    onChange={(e) => setAssetSerial(e.target.value.toUpperCase())}
-                  />
-                </label>
-                <label>
-                  Location
-                  <select value={assetLoc} onChange={(e) => setAssetLoc(e.target.value)}>
-                    {LOCATIONS.map((l) => (
-                      <option key={l}>{l}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Bay
-                  <input value={assetBay} onChange={(e) => setAssetBay(e.target.value)} />
-                </label>
-                <button
-                  type="button"
-                  disabled={busy || !assetSerial.trim()}
-                  onClick={async () => {
-                    const ok = await runAction({
-                      action: "create_asset",
-                      serial: assetSerial.trim(),
-                      location: assetLoc,
-                      bay: assetBay,
-                    });
-                    if (ok) {
-                      setAssetSerial("");
-                      setAssetBay("");
-                      setScreen("home");
-                    }
-                  }}
-                >
-                  Create asset
-                </button>
-              </>
-            ) : null}
+            
           </div>
         </div>
       ) : null}
