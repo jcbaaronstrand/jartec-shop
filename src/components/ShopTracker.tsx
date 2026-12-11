@@ -4,20 +4,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   HOME_SHOP,
   HOME_TABS,
-  LOCATIONS,
+  JAR_TYPES,
+  MECHANISMS,
   ROUTE_LOCATIONS,
   agingFlag,
   daysInShop,
   type HomeTab,
   type Jar,
   type ShopState,
+  type Ticket,
   type TicketCondition,
   type TicketDirection,
+  type TicketToolInput,
 } from "@/lib/types";
+import { enqueueAction, flushQueue, loadQueue } from "@/lib/offlineQueue";
 
 type SessionUser = { id: string; name: string; role: "admin" | "tech" | "guest" };
+type TicketTool = TicketToolInput & { serial: string };
 
-const emptyState: ShopState = { jars: [], tickets: [], groups: [] };
+const emptyState: ShopState = { jars: [], tickets: [], groups: [], audit: [] };
 
 const tabShort: Record<HomeTab, string> = {
   "Dirty incoming": "Dirty",
@@ -64,8 +69,10 @@ export default function ShopTracker() {
   const [state, setState] = useState<ShopState>(emptyState);
   const [tab, setTab] = useState<HomeTab>("Dirty incoming");
   const [search, setSearch] = useState("");
-  const [shopFilter, setShopFilter] = useState<string>("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [queuedCount, setQueuedCount] = useState(0);
+  const [slipTickets, setSlipTickets] = useState<Ticket[] | null>(null);
+  const [shipDest, setShipDest] = useState<string>(ROUTE_LOCATIONS[0]);
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -73,8 +80,10 @@ export default function ShopTracker() {
 
   const [ticketDir, setTicketDir] = useState<TicketDirection>("Incoming");
   const [ticketCond, setTicketCond] = useState<TicketCondition>("Dirty");
-  const [ticketSerials, setTicketSerials] = useState<string[]>([]);
+  const [ticketTools, setTicketTools] = useState<TicketTool[]>([]);
   const [ticketSerialDraft, setTicketSerialDraft] = useState("");
+  const [ticketJarType, setTicketJarType] = useState<string>(JAR_TYPES[0]);
+  const [ticketMech, setTicketMech] = useState<string>(MECHANISMS[0]);
   const [ticketLoc, setTicketLoc] = useState<string>(ROUTE_LOCATIONS[0]);
   const [ticketBay, setTicketBay] = useState("");
   const [ticketNotes, setTicketNotes] = useState("");
@@ -123,18 +132,16 @@ export default function ShopTracker() {
   }, [user, refresh]);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("jartec-shop-filter");
-      if (saved && (LOCATIONS as readonly string[]).includes(saved)) setShopFilter(saved);
-    } catch {
-      /* ignore */
-    }
-  }, []);
+    setQueuedCount(loadQueue().length);
+    const onOnline = () => {
+      void flushPending();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
 
-  const scopedJars = useMemo(() => {
-    if (!shopFilter) return state.jars;
-    return state.jars.filter((j) => j.location === shopFilter);
-  }, [state.jars, shopFilter]);
+  const scopedJars = useMemo(() => state.jars, [state.jars]);
 
   const counts = useMemo(() => {
     const map: Record<string, number> = {};
@@ -326,7 +333,18 @@ export default function ShopTracker() {
     setBusy(true);
     setNotice("");
     try {
-      const res = await apiJson<{ state?: ShopState; shipped?: number; error?: string }>("/api/shop", {
+      if (!navigator.onLine) {
+        enqueueAction(body);
+        setQueuedCount(loadQueue().length);
+        setNotice("Offline — action queued. Will sync when back online.");
+        return true;
+      }
+      const res = await apiJson<{
+        state?: ShopState;
+        shipped?: number;
+        tickets?: Ticket[];
+        error?: string;
+      }>("/api/shop", {
         method: "POST",
         body: JSON.stringify(body),
       });
@@ -334,9 +352,18 @@ export default function ShopTracker() {
       else await refresh();
       setSelected(new Set());
       if (typeof res.shipped === "number") setNotice(`Shipped ${res.shipped} Ready tool(s)`);
+      if (res.tickets?.length) setSlipTickets(res.tickets);
+      void flushPending();
       return true;
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Action failed");
+      const msg = e instanceof Error ? e.message : "Action failed";
+      if (!navigator.onLine || /failed to fetch|network/i.test(msg)) {
+        enqueueAction(body);
+        setQueuedCount(loadQueue().length);
+        setNotice("Network issue — action queued for retry.");
+        return true;
+      }
+      setNotice(msg);
       return false;
     } finally {
       setBusy(false);
@@ -359,19 +386,100 @@ export default function ShopTracker() {
   function addTicketSerials(raw: string) {
     const next = parseSerials(raw);
     if (!next.length) return;
-    setTicketSerials((prev) => {
-      const seen = new Set(prev);
+    setTicketTools((prev) => {
+      const seen = new Set(prev.map((t) => t.serial));
       const merged = prev.slice();
       for (const s of next) {
         if (!seen.has(s)) {
           seen.add(s);
-          merged.push(s);
+          merged.push({ serial: s, jarType: ticketJarType, mechanism: ticketMech });
         }
       }
       return merged;
     });
     setTicketSerialDraft("");
     setNotice("");
+  }
+
+  function updateTicketTool(serial: string, patch: Partial<TicketTool>) {
+    setTicketTools((prev) => prev.map((t) => (t.serial === serial ? { ...t, ...patch } : t)));
+  }
+
+  async function flushPending() {
+    if (!navigator.onLine) return;
+    const res = await flushQueue(async (body) => {
+      await apiJson("/api/shop", { method: "POST", body: JSON.stringify(body) });
+    });
+    setQueuedCount(loadQueue().length);
+    if (res.flushed) {
+      await refresh();
+      setNotice(`Synced ${res.flushed} offline action(s)`);
+    }
+    if (res.error) setNotice(`Offline sync: ${res.error}`);
+  }
+
+  function openLogistics() {
+    setTicketTools([]);
+    setTicketSerialDraft("");
+    setTicketDir("Incoming");
+    setTicketCond("Dirty");
+    setTicketJarType(JAR_TYPES[0]);
+    setTicketMech(MECHANISMS[0]);
+    setTicketLoc(ROUTE_LOCATIONS[0]);
+    setTicketBay("");
+    setTicketNotes("");
+    setTicketPhoto(null);
+    setSlipTickets(null);
+    setScreen("logistics");
+  }
+
+  function formatSlip(tickets: Ticket[]) {
+    const head = tickets[0];
+    const lines = [
+      "JARTEC · McLoud Jar Division · Logistics slip",
+      `${head.direction} · ${head.condition} · ${head.direction === "Incoming" ? "From" : "To"}: ${head.location}`,
+      `By ${head.createdBy} · ${head.createdAt}`,
+      "",
+      ...tickets.map((t) => `• ${t.serial} — ${t.notes}`),
+      "",
+      `Tools: ${tickets.length}`,
+    ];
+    return lines.join("\n");
+  }
+
+  async function shareSlip(tickets: Ticket[]) {
+    const text = formatSlip(tickets);
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "JARTEC Logistics slip", text });
+        return;
+      }
+    } catch {
+      /* fall through */
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice("Slip copied");
+    } catch {
+      setNotice("Could not share/copy slip");
+    }
+  }
+
+  function printSlip(tickets: Ticket[]) {
+    const text = formatSlip(tickets);
+    const w = window.open("", "_blank", "noopener,noreferrer,width=480,height=720");
+    if (!w) {
+      setNotice("Allow pop-ups to print");
+      return;
+    }
+    w.document.write(
+      `<pre style="font:14px/1.45 ui-monospace,monospace;padding:24px;white-space:pre-wrap">${text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")}</pre>`,
+    );
+    w.document.close();
+    w.focus();
+    w.print();
   }
 
   useEffect(() => {
@@ -456,32 +564,14 @@ export default function ShopTracker() {
         </div>
       </header>
 
-      <div className="shop-filter">
-        <label>
-          <span className="section-label">Shop</span>
-          <select
-            value={shopFilter}
-            onChange={(e) => {
-              const v = e.target.value;
-              setShopFilter(v);
-              try {
-                if (v) localStorage.setItem("jartec-shop-filter", v);
-                else localStorage.removeItem("jartec-shop-filter");
-              } catch {
-                /* ignore */
-              }
-              setSelected(new Set());
-            }}
-            aria-label="Shop location filter"
-          >
-            <option value="">All shops</option>
-            {LOCATIONS.map((l) => (
-              <option key={l} value={l}>
-                {l}
-              </option>
-            ))}
-          </select>
-        </label>
+      <div className="shop-badge" aria-label="Shop location">
+        <span className="section-label">Shop floor</span>
+        <strong>{HOME_SHOP}</strong>
+        {queuedCount > 0 ? (
+          <button type="button" className="chip on" onClick={() => void flushPending()}>
+            Offline queue · {queuedCount} · Sync
+          </button>
+        ) : null}
       </div>
 
       {(aging.agingCount > 0 || aging.overdueCount > 0) && (
@@ -557,13 +647,23 @@ export default function ShopTracker() {
 
       {canMutateBoard && tab === "Redressed/field ready" && !search && !groupFilter ? (
         <section className="ship-ready">
+          <label>
+            Going to
+            <select value={shipDest} onChange={(e) => setShipDest(e.target.value)}>
+              {ROUTE_LOCATIONS.map((l) => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </label>
           <button
             type="button"
-            disabled={busy || readyCount === 0}
+            disabled={busy || readyCount === 0 || !shipDest}
             onClick={() =>
               void runAction({
                 action: "ship_ready",
-                location: shopFilter || undefined,
+                location: shipDest,
                 ids: selected.size
                   ? [...selected]
                   : scopedJars.filter((j) => j.status === "Redressed/field ready").map((j) => j.id),
@@ -572,7 +672,7 @@ export default function ShopTracker() {
           >
             Ship Ready list{readyCount ? ` (${selected.size || readyCount})` : ""}
           </button>
-          <p className="muted">Creates outgoing clean tickets and clears those tools from the board.</p>
+          <p className="muted">Creates outgoing clean tickets to the site above and clears those tools from the board.</p>
         </section>
       ) : null}
 
@@ -725,6 +825,22 @@ export default function ShopTracker() {
           >
             Clear sample tools
           </button>
+          {state.audit && state.audit.length > 0 ? (
+            <div className="audit-log">
+              <p className="section-label">Audit log</p>
+              <ul className="history-list">
+                {state.audit.slice(0, 10).map((a) => (
+                  <li key={a.id}>
+                    <strong>{a.action}</strong>
+                    <span className="muted">
+                      {" "}
+                      · {a.actor} · {new Date(a.at).toLocaleString()} {a.detail ? `· ${a.detail}` : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </section>
       ) : null}
 
@@ -754,7 +870,7 @@ export default function ShopTracker() {
           <strong>Find</strong>
           <span>A#</span>
         </button>
-        <button type="button" className="primary" onClick={() => setScreen("logistics")}>
+        <button type="button" className="primary" onClick={() => openLogistics()}>
           <strong>Logistics</strong>
           <span>Ticket</span>
         </button>
@@ -831,20 +947,30 @@ export default function ShopTracker() {
               <>
                 <h2>Logistics</h2>
                 <p className="muted">
-                  Create an incoming or outgoing ticket. Add multiple tools (A#) on one ticket.
+                  Create an incoming or outgoing ticket. Add multiple tools with type & mechanism.
                 </p>
-                {isGuest ? (
-                  <p className="muted">Guest: Incoming or Outgoing, Dirty or Clean only.</p>
+                {slipTickets?.length ? (
+                  <section className="slip-card">
+                    <p className="section-label">Last slip</p>
+                    <pre className="slip-pre">{formatSlip(slipTickets)}</pre>
+                    <div className="bulk-row">
+                      <button type="button" onClick={() => printSlip(slipTickets)}>
+                        Print
+                      </button>
+                      <button type="button" className="ghost" onClick={() => void shareSlip(slipTickets)}>
+                        Share / copy
+                      </button>
+                      <button type="button" className="ghost" onClick={() => setSlipTickets(null)}>
+                        Dismiss
+                      </button>
+                    </div>
+                  </section>
                 ) : null}
                 <label>
                   Direction
                   <select
                     value={ticketDir}
-                    onChange={(e) => {
-                      const v = e.target.value as TicketDirection;
-                      setTicketDir(v);
-                      if (v === "Outgoing" && !isGuest) setTicketCond("Clean");
-                    }}
+                    onChange={(e) => setTicketDir(e.target.value as TicketDirection)}
                   >
                     <option>Incoming</option>
                     <option>Outgoing</option>
@@ -854,7 +980,6 @@ export default function ShopTracker() {
                   Condition
                   <select
                     value={ticketCond}
-                    disabled={ticketDir === "Outgoing" && !isGuest}
                     onChange={(e) => setTicketCond(e.target.value as TicketCondition)}
                   >
                     <option>Dirty</option>
@@ -863,32 +988,71 @@ export default function ShopTracker() {
                 </label>
                 <div className="ticket-tools">
                   <p className="section-label">Tools on this ticket</p>
-                  <p className="muted">
-                    Add as many A#s as you need — type one and tap Add, paste a list, or scan.
-                  </p>
-                  {ticketSerials.length > 0 ? (
+                  <p className="muted">Defaults below apply to newly added A#s. Edit each tool after adding.</p>
+                  <div className="bulk-row">
+                    <select
+                      value={ticketJarType}
+                      onChange={(e) => setTicketJarType(e.target.value)}
+                      aria-label="Default jar type"
+                    >
+                      {JAR_TYPES.map((t) => (
+                        <option key={t}>{t}</option>
+                      ))}
+                    </select>
+                    <select
+                      value={ticketMech}
+                      onChange={(e) => setTicketMech(e.target.value)}
+                      aria-label="Default mechanism"
+                    >
+                      {MECHANISMS.map((m) => (
+                        <option key={m}>{m}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {ticketTools.length > 0 ? (
                     <>
                       <p className="ticket-tools-count">
-                        <strong>{ticketSerials.length}</strong> tool{ticketSerials.length === 1 ? "" : "s"} added
+                        <strong>{ticketTools.length}</strong> tool{ticketTools.length === 1 ? "" : "s"} added
                       </p>
-                      <div className="chip-row">
-                        {ticketSerials.map((s) => (
-                          <button
-                            key={s}
-                            type="button"
-                            className="chip on"
-                            onClick={() => setTicketSerials((prev) => prev.filter((x) => x !== s))}
-                            aria-label={`Remove ${s}`}
-                          >
-                            {s} ×
-                          </button>
+                      <ul className="tool-edit-list">
+                        {ticketTools.map((t) => (
+                          <li key={t.serial} className="tool-edit-row">
+                            <div className="tool-edit-head">
+                              <strong>{t.serial}</strong>
+                              <button
+                                type="button"
+                                className="link"
+                                onClick={() =>
+                                  setTicketTools((prev) => prev.filter((x) => x.serial !== t.serial))
+                                }
+                              >
+                                Remove
+                              </button>
+                            </div>
+                            <div className="bulk-row">
+                              <select
+                                value={t.jarType || JAR_TYPES[0]}
+                                onChange={(e) => updateTicketTool(t.serial, { jarType: e.target.value })}
+                              >
+                                {JAR_TYPES.map((jt) => (
+                                  <option key={jt}>{jt}</option>
+                                ))}
+                              </select>
+                              <select
+                                value={t.mechanism || MECHANISMS[0]}
+                                onChange={(e) =>
+                                  updateTicketTool(t.serial, { mechanism: e.target.value })
+                                }
+                              >
+                                {MECHANISMS.map((m) => (
+                                  <option key={m}>{m}</option>
+                                ))}
+                              </select>
+                            </div>
+                          </li>
                         ))}
-                      </div>
-                      <button
-                        type="button"
-                        className="link"
-                        onClick={() => setTicketSerials([])}
-                      >
+                      </ul>
+                      <button type="button" className="link" onClick={() => setTicketTools([])}>
                         Clear all tools
                       </button>
                     </>
@@ -949,7 +1113,7 @@ export default function ShopTracker() {
                   <textarea value={ticketNotes} onChange={(e) => setTicketNotes(e.target.value)} />
                 </label>
                 <label>
-                  Photo (optional)
+                  Photo {ticketDir === "Incoming" && ticketCond === "Dirty" ? "(required)" : "(optional)"}
                   <input
                     type="file"
                     accept="image/*"
@@ -960,21 +1124,38 @@ export default function ShopTracker() {
                 <button
                   type="button"
                   disabled={
-                    busy || (ticketSerials.length === 0 && !parseSerials(ticketSerialDraft).length)
+                    busy ||
+                    (ticketTools.length === 0 && !parseSerials(ticketSerialDraft).length) ||
+                    (ticketDir === "Incoming" && ticketCond === "Dirty" && !ticketPhoto)
                   }
                   onClick={async () => {
                     setBusy(true);
                     setNotice("");
                     try {
-                      const serials = Array.from(
-                        new Set([...ticketSerials, ...parseSerials(ticketSerialDraft)]),
-                      );
-                      if (!serials.length) {
+                      const draft = parseSerials(ticketSerialDraft).map((serial) => ({
+                        serial,
+                        jarType: ticketJarType,
+                        mechanism: ticketMech,
+                      }));
+                      const seen = new Set(ticketTools.map((t) => t.serial));
+                      const tools = [
+                        ...ticketTools,
+                        ...draft.filter((t) => !seen.has(t.serial)),
+                      ];
+                      if (!tools.length) {
                         setNotice("Add at least one A#");
+                        return;
+                      }
+                      if (ticketDir === "Incoming" && ticketCond === "Dirty" && !ticketPhoto) {
+                        setNotice("Photo required for Dirty incoming");
                         return;
                       }
                       let photoId: string | null = null;
                       if (ticketPhoto) {
+                        if (!navigator.onLine) {
+                          setNotice("Photo needs network — connect, then save.");
+                          return;
+                        }
                         const form = new FormData();
                         form.append("photo", ticketPhoto);
                         const up = await apiJson<{ id: string }>("/api/photos", {
@@ -985,7 +1166,7 @@ export default function ShopTracker() {
                       }
                       const ok = await runAction({
                         action: "save_ticket",
-                        serials,
+                        tools,
                         direction: ticketDir,
                         condition: ticketCond,
                         location: ticketLoc,
@@ -994,12 +1175,11 @@ export default function ShopTracker() {
                         photoId,
                       });
                       if (ok) {
-                        setTicketSerials([]);
+                        setTicketTools([]);
                         setTicketSerialDraft("");
                         setTicketBay("");
                         setTicketNotes("");
                         setTicketPhoto(null);
-                        setScreen("home");
                       }
                     } catch (e) {
                       setNotice(e instanceof Error ? e.message : "Ticket failed");
@@ -1009,10 +1189,31 @@ export default function ShopTracker() {
                   }}
                 >
                   {(() => {
-                    const n = new Set([...ticketSerials, ...parseSerials(ticketSerialDraft)]).size;
+                    const n =
+                      ticketTools.length +
+                      parseSerials(ticketSerialDraft).filter(
+                        (s) => !ticketTools.some((t) => t.serial === s),
+                      ).length;
                     return n > 1 ? `Save ticket (${n} tools)` : "Save ticket";
                   })()}
                 </button>
+                {state.tickets.length > 0 ? (
+                  <section className="logistics-history">
+                    <p className="section-label">Recent tickets</p>
+                    <ul className="history-list">
+                      {state.tickets.slice(0, 12).map((t) => (
+                        <li key={t.id}>
+                          <strong>{t.serial}</strong>
+                          <span className="muted">
+                            {" "}
+                            · {t.direction} {t.condition} · {t.direction === "Incoming" ? "From" : "To"}{" "}
+                            {t.location} · {t.createdBy} · {t.createdAt}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
               </>
             ) : null}
 
@@ -1062,8 +1263,8 @@ function JarRow({
           {jar.jarType} · {jar.mechanism} · {days}d
         </p>
         <p className="muted">
-          {jar.customer} · {jar.location}
-          {jar.bay ? ` · ${jar.bay}` : ""}
+          {jar.customer}
+          {jar.bay ? ` · ${jar.bay}` : " · no bay"}
         </p>
         {moved ? <p className="moved">Last: {moved}</p> : null}
       </div>

@@ -168,22 +168,93 @@ h2 {
   font-weight: 700;
 }
 
-.shop-filter {
+.shop-badge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 0.75rem;
   margin-bottom: 0.75rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 14px;
+  border: 1px solid var(--stroke-strong);
+  background: color-mix(in srgb, var(--accent) 18%, #fff);
 }
 
-.shop-filter label {
+.shop-badge strong {
+  font-family: "Bebas Neue", "Arial Narrow", sans-serif;
+  font-size: 1.2rem;
+  letter-spacing: 0.04em;
+}
+
+.ticket-tools .tool-edit-list,
+.history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.tool-edit-row {
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  padding: 0.55rem 0.65rem;
+  background: #fff;
+  text-align: left;
+}
+
+.tool-edit-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.35rem;
+}
+
+.slip-card {
+  border: 1px solid var(--stroke-strong);
+  border-radius: 14px;
+  padding: 0.75rem;
+  background: #fff;
+  text-align: left;
+}
+
+.slip-pre {
+  white-space: pre-wrap;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  margin: 0.35rem 0 0.65rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.logistics-history,
+.audit-log {
+  margin-top: 1rem;
+  text-align: left;
+}
+
+.history-list li {
+  font-size: 0.88rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--stroke);
+}
+
+.ship-ready label {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
+  margin-bottom: 0.55rem;
+  text-align: left;
+  color: var(--muted);
+  font-size: 0.88rem;
 }
 
-.shop-filter select {
+.ship-ready select {
   width: 100%;
   background: var(--elevated);
   border: 1px solid var(--stroke-strong);
   color: var(--text);
-  border-radius: 999px;
+  border-radius: 12px;
   padding: 0.75rem 0.95rem;
 }
 

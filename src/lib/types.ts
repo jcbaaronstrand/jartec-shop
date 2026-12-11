@@ -45,11 +45,29 @@ export type Ticket = {
   photoId?: string | null;
 };
 
+export type AuditEvent = {
+  id: string;
+  at: string;
+  actor: string;
+  action: string;
+  detail: string;
+};
+
+export type TicketToolInput = {
+  serial: string;
+  jarType?: string;
+  mechanism?: string;
+};
+
 export type ShopState = {
   jars: Jar[];
   tickets: Ticket[];
   groups: ToolGroup[];
+  audit?: AuditEvent[];
 };
+
+export const JAR_TYPES = ["Drilling", "Fishing"] as const;
+export const MECHANISMS = ["Hydraulic", "Mechanical", "Hydro-mechanical"] as const;
 
 export const HOME_TABS: HomeTab[] = [
   "Dirty incoming",

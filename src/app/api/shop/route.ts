@@ -12,15 +12,19 @@ import {
   today,
   uid,
   upsertJar,
+  writeAudit,
 } from "@/lib/shop";
 import {
   HOME_SHOP,
   HOME_TABS,
+  JAR_TYPES,
+  MECHANISMS,
   NEXT_TAB,
   normalizeStatus,
   type HomeTab,
   type Jar,
   type Ticket,
+  type TicketToolInput,
 } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +33,64 @@ async function requireSession() {
   const session = await getSession();
   if (!session) return null;
   return session;
+}
+
+function normalizeJarType(raw: unknown): string {
+  const v = String(raw || "Drilling");
+  return (JAR_TYPES as readonly string[]).includes(v) ? v : "Drilling";
+}
+
+function normalizeMechanism(raw: unknown): string {
+  const v = String(raw || "Hydraulic");
+  return (MECHANISMS as readonly string[]).includes(v) ? v : "Hydraulic";
+}
+
+function parseTools(body: Record<string, unknown>): TicketToolInput[] {
+  const defaultType = normalizeJarType(body.jarType);
+  const defaultMech = normalizeMechanism(body.mechanism);
+  const fromTools = Array.isArray(body.tools) ? (body.tools as unknown[]) : [];
+  const mapped: TicketToolInput[] = [];
+  for (const item of fromTools) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    const serial = String(row.serial || "")
+      .trim()
+      .toUpperCase();
+    if (!serial) continue;
+    mapped.push({
+      serial,
+      jarType: normalizeJarType(row.jarType || defaultType),
+      mechanism: normalizeMechanism(row.mechanism || defaultMech),
+    });
+  }
+  if (mapped.length) {
+    const seen = new Set<string>();
+    return mapped.filter((t) => {
+      if (seen.has(t.serial)) return false;
+      seen.add(t.serial);
+      return true;
+    });
+  }
+
+  const fromList = Array.isArray(body.serials)
+    ? (body.serials as unknown[]).map((s) => String(s || "").trim().toUpperCase())
+    : [];
+  const single = String(body.serial || "")
+    .trim()
+    .toUpperCase();
+  const serials = Array.from(
+    new Set(
+      [...fromList, ...(single ? [single] : [])]
+        .flatMap((s) => s.split(/[\s,;]+/))
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean),
+    ),
+  );
+  return serials.map((serial) => ({
+    serial,
+    jarType: defaultType,
+    mechanism: defaultMech,
+  }));
 }
 
 export async function GET() {
@@ -58,7 +120,6 @@ export async function POST(request: Request) {
     const body = (await request.json()) as ActionBody;
     const action = body.action;
 
-    // Guests are view-only except creating incoming/outgoing dirty/clean tickets.
     if (session.role === "guest" && action !== "save_ticket") {
       return NextResponse.json(
         { error: "Guest can only create tickets (view + ticket)" },
@@ -81,8 +142,8 @@ export async function POST(request: Request) {
       const jar: Jar = {
         id: uid("jar"),
         serial,
-        jarType: String(body.jarType || "Drilling"),
-        mechanism: String(body.mechanism || "Hydraulic"),
+        jarType: normalizeJarType(body.jarType),
+        mechanism: normalizeMechanism(body.mechanism),
         customer: String(body.customer || "—"),
         status: "Dirty incoming",
         location: HOME_SHOP,
@@ -92,33 +153,20 @@ export async function POST(request: Request) {
         lastMovedAt: new Date().toISOString(),
       };
       await upsertJar(jar);
+      await writeAudit(session.name, "create_asset", serial);
       return NextResponse.json({ ok: true, jar, state: await getShopState() });
     }
 
     if (action === "save_ticket") {
-      const fromList = Array.isArray(body.serials)
-        ? (body.serials as unknown[]).map((s) => String(s || "").trim().toUpperCase())
-        : [];
-      const single = String(body.serial || "")
-        .trim()
-        .toUpperCase();
-      const serials = Array.from(
-        new Set(
-          [...fromList, ...(single ? [single] : [])]
-            .flatMap((s) => s.split(/[\s,;]+/))
-            .map((s) => s.trim().toUpperCase())
-            .filter(Boolean),
-        ),
-      );
+      const tools = parseTools(body);
       const direction = body.direction === "Outgoing" ? "Outgoing" : "Incoming";
       const condition = body.condition === "Clean" ? "Clean" : "Dirty";
-      // Counterparty site: where incoming tools came FROM, or where outgoing tools go TO.
       const routeLocation = String(body.location || "").trim();
       const bay = String(body.bay || "").trim();
       const notes = String(body.notes || "").trim();
       const photoId = body.photoId ? String(body.photoId) : null;
       const actorName = session.name;
-      if (serials.length === 0) {
+      if (tools.length === 0) {
         return NextResponse.json({ error: "Add at least one A#" }, { status: 400 });
       }
       if (!routeLocation) {
@@ -132,9 +180,11 @@ export async function POST(request: Request) {
           { status: 400 },
         );
       }
-      // Staff outgoing stays Clean-only; guests may log Dirty or Clean outbounds.
-      if (direction === "Outgoing" && condition !== "Clean" && session.role !== "guest") {
-        return NextResponse.json({ error: "Outgoing must be Clean" }, { status: 400 });
+      if (direction === "Incoming" && condition === "Dirty" && !photoId) {
+        return NextResponse.json(
+          { error: "Photo required for Dirty incoming tickets" },
+          { status: 400 },
+        );
       }
 
       const nextStatus: HomeTab | "OUT" =
@@ -145,15 +195,14 @@ export async function POST(request: Request) {
             : "Inspection";
 
       const tickets: Ticket[] = [];
-      const blocked: string[] = [];
-      // Create Ticket (not Asset) is the intake path — any signed-in role can add new A#s.
-      const canRegisterUnknown = true;
       const routeNote =
         direction === "Incoming" ? `From: ${routeLocation}` : `To: ${routeLocation}`;
 
-      for (const serial of serials) {
-        const existing = await findJarBySerial(serial);
+      for (const tool of tools) {
+        const existing = await findJarBySerial(tool.serial);
         let jarId = "";
+        const jarType = tool.jarType || "Drilling";
+        const mechanism = tool.mechanism || "Hydraulic";
 
         if (nextStatus === "OUT") {
           if (existing) {
@@ -166,6 +215,8 @@ export async function POST(request: Request) {
           jarId = existing.id;
           await upsertJar({
             ...existing,
+            jarType: tool.jarType || existing.jarType,
+            mechanism: tool.mechanism || existing.mechanism,
             status: nextStatus,
             location: HOME_SHOP,
             bay: bay || existing.bay,
@@ -173,16 +224,13 @@ export async function POST(request: Request) {
             lastMovedBy: actorName,
             lastMovedAt: new Date().toISOString(),
           });
-        } else if (!canRegisterUnknown) {
-          blocked.push(serial);
-          continue;
         } else {
           jarId = uid("jar");
           await upsertJar({
             id: jarId,
-            serial,
-            jarType: "Drilling",
-            mechanism: "Hydraulic",
+            serial: tool.serial,
+            jarType,
+            mechanism,
             customer: notes || "Ticket intake",
             status: nextStatus,
             location: HOME_SHOP,
@@ -195,11 +243,18 @@ export async function POST(request: Request) {
 
         const ticket: Ticket = {
           id: uid("tk"),
-          serial,
+          serial: tool.serial,
           direction,
           condition,
           location: routeLocation,
-          notes: [routeNote, bay ? `Bay: ${bay}` : "", notes].filter(Boolean).join(" · "),
+          notes: [
+            routeNote,
+            `${jarType}/${mechanism}`,
+            bay ? `Bay: ${bay}` : "",
+            notes,
+          ]
+            .filter(Boolean)
+            .join(" · "),
           createdAt: today(),
           createdBy: actorName,
           jarId,
@@ -209,22 +264,17 @@ export async function POST(request: Request) {
         tickets.push(ticket);
       }
 
-      if (tickets.length === 0) {
-        return NextResponse.json(
-          {
-            error: blocked.length
-              ? `A# not on register: ${blocked.join(", ")}. Ask Admin to add first.`
-              : "Nothing saved",
-          },
-          { status: 403 },
-        );
-      }
+      await writeAudit(
+        actorName,
+        "save_ticket",
+        `${direction} ${condition} → ${routeLocation}: ${tools.map((t) => t.serial).join(", ")}`,
+      );
 
       return NextResponse.json({
         ok: true,
         tickets,
         ticket: tickets[0],
-        blocked,
+        blocked: [],
         nextStatus,
         state: await getShopState(),
       });
@@ -237,6 +287,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Bad request" }, { status: 400 });
       }
       await bulkUpdateJars(ids, { status, movedBy: session.name });
+      await writeAudit(session.name, "move_jars", `${ids.length} → ${status}`);
       return NextResponse.json({ ok: true, state: await getShopState() });
     }
 
@@ -245,12 +296,17 @@ export async function POST(request: Request) {
       if (!ids.length) return NextResponse.json({ error: "No jars" }, { status: 400 });
       const state = await getShopState();
       const byId = new Map(state.jars.map((j) => [j.id, j]));
+      let moved = 0;
       for (const id of ids) {
         const j = byId.get(id);
         if (!j) continue;
         const next = NEXT_TAB[j.status];
-        if (next) await bulkUpdateJars([id], { status: next, movedBy: session.name });
+        if (next) {
+          await bulkUpdateJars([id], { status: next, movedBy: session.name });
+          moved += 1;
+        }
       }
+      await writeAudit(session.name, "advance_jars", `${moved} of ${ids.length}`);
       return NextResponse.json({ ok: true, state: await getShopState() });
     }
 
@@ -261,21 +317,24 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Bay and jars required" }, { status: 400 });
       }
       await bulkUpdateJars(ids, { bay, movedBy: session.name });
+      await writeAudit(session.name, "set_bay", `${ids.length} → ${bay}`);
       return NextResponse.json({ ok: true, state: await getShopState() });
     }
 
     if (action === "ship_ready") {
-      const location = String(body.location || "").trim();
+      const destination = String(body.location || body.destination || "").trim();
       const ids = Array.isArray(body.ids) ? (body.ids as string[]) : [];
       const state = await getShopState();
       const ready = state.jars.filter((j) => {
         if (j.status !== "Redressed/field ready") return false;
         if (ids.length && !ids.includes(j.id)) return false;
-        if (location && j.location !== location) return false;
         return true;
       });
       if (!ready.length) {
         return NextResponse.json({ error: "No Ready tools to ship" }, { status: 400 });
+      }
+      if (!destination) {
+        return NextResponse.json({ error: "Choose where Ready tools are going" }, { status: 400 });
       }
       const tickets: Ticket[] = [];
       for (const jar of ready) {
@@ -285,8 +344,8 @@ export async function POST(request: Request) {
           serial: jar.serial,
           direction: "Outgoing",
           condition: "Clean",
-          location: location || jar.location,
-          notes: "Ship from Ready",
+          location: destination,
+          notes: `To: ${destination} · Ship from Ready`,
           createdAt: today(),
           createdBy: session.name,
           jarId: jar.id,
@@ -294,6 +353,11 @@ export async function POST(request: Request) {
         await insertTicket(ticket);
         tickets.push(ticket);
       }
+      await writeAudit(
+        session.name,
+        "ship_ready",
+        `${tickets.length} → ${destination}: ${tickets.map((t) => t.serial).join(", ")}`,
+      );
       return NextResponse.json({
         ok: true,
         shipped: tickets.length,
@@ -309,6 +373,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Name and jars required" }, { status: 400 });
       }
       const group = await createGroup(name, jarIds);
+      await writeAudit(session.name, "save_group", `${name} (${jarIds.length})`);
       return NextResponse.json({ ok: true, group, state: await getShopState() });
     }
 
@@ -316,6 +381,7 @@ export async function POST(request: Request) {
       const id = String(body.id || "");
       if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
       await deleteGroup(id);
+      await writeAudit(session.name, "delete_group", id);
       return NextResponse.json({ ok: true, state: await getShopState() });
     }
 
@@ -324,6 +390,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Admin only" }, { status: 403 });
       }
       await clearSamples();
+      await writeAudit(session.name, "clear_samples", "");
       return NextResponse.json({ ok: true, state: await getShopState() });
     }
 
@@ -334,6 +401,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Bad request" }, { status: 400 });
       }
       await bulkUpdateJars([id], { status, movedBy: session.name });
+      await writeAudit(session.name, "update_jar_status", `${id} → ${status}`);
       return NextResponse.json({ ok: true, state: await getShopState() });
     }
 

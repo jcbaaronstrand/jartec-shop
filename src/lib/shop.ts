@@ -1,10 +1,12 @@
 import { sql } from "./db";
 import {
+  type AuditEvent,
   type HomeTab,
   type Jar,
   type ShopState,
   type Ticket,
   type ToolGroup,
+  HOME_SHOP,
   SAMPLE_JARS,
   normalizeStatus,
   today,
@@ -88,6 +90,44 @@ function mapTicket(r: TicketRow): Ticket {
 async function ensureSchema() {
   await sql(`alter table jars add column if not exists last_moved_by text not null default ''`);
   await sql(`alter table jars add column if not exists last_moved_at timestamptz`);
+  await sql(`
+    create table if not exists audit_log (
+      id text primary key,
+      at timestamptz not null default now(),
+      actor text not null,
+      action text not null,
+      detail text not null default ''
+    )
+  `);
+  await sql(`create index if not exists audit_log_at_idx on audit_log (at desc)`);
+  // All shop-floor jars live at McLoud Jar Division.
+  await sql(`update jars set location = $1 where location is distinct from $1`, [HOME_SHOP]);
+}
+
+export async function writeAudit(actor: string, action: string, detail = "") {
+  await ensureSchema();
+  await sql(
+    `insert into audit_log (id, actor, action, detail) values ($1,$2,$3,$4)`,
+    [uid("aud"), actor, action, detail],
+  );
+}
+
+export async function listAudit(limit = 40): Promise<AuditEvent[]> {
+  await ensureSchema();
+  const rows = await sql<{
+    id: string;
+    at: string | Date;
+    actor: string;
+    action: string;
+    detail: string;
+  }>("select id, at, actor, action, detail from audit_log order by at desc limit $1", [limit]);
+  return rows.map((r) => ({
+    id: r.id,
+    at: typeof r.at === "string" ? r.at : new Date(r.at).toISOString(),
+    actor: r.actor,
+    action: r.action,
+    detail: r.detail || "",
+  }));
 }
 
 async function ensureSeeded() {
@@ -142,6 +182,7 @@ export async function getShopState(): Promise<ShopState> {
     jars: jarRows.map(mapJar),
     tickets: ticketRows.map(mapTicket),
     groups,
+    audit: await listAudit(40),
   };
 }
 
