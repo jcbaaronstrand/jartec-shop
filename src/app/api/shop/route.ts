@@ -13,7 +13,14 @@ import {
   uid,
   upsertJar,
 } from "@/lib/shop";
-import { HOME_TABS, NEXT_TAB, type HomeTab, type Jar, type Ticket } from "@/lib/types";
+import {
+  HOME_TABS,
+  NEXT_TAB,
+  normalizeStatus,
+  type HomeTab,
+  type Jar,
+  type Ticket,
+} from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -68,7 +75,7 @@ export async function POST(request: Request) {
         jarType: String(body.jarType || "Drilling"),
         mechanism: String(body.mechanism || "Hydraulic"),
         customer: String(body.customer || "—"),
-        status: "DIRTY incoming",
+        status: "Dirty incoming",
         location: String(body.location || ""),
         bay: String(body.bay || ""),
         receivedAt: today(),
@@ -110,8 +117,8 @@ export async function POST(request: Request) {
         direction === "Outgoing"
           ? "OUT"
           : condition === "Dirty"
-            ? "DIRTY incoming"
-            : "NEED INSPECTION";
+            ? "Dirty incoming"
+            : "Inspection";
 
       const tickets: Ticket[] = [];
       const blocked: string[] = [];
@@ -193,7 +200,7 @@ export async function POST(request: Request) {
 
     if (action === "move_jars") {
       const ids = Array.isArray(body.ids) ? (body.ids as string[]) : [];
-      const status = String(body.status || "") as HomeTab;
+      const status = normalizeStatus(String(body.status || ""));
       if (!ids.length || !(HOME_TABS as string[]).includes(status)) {
         return NextResponse.json({ error: "Bad request" }, { status: 400 });
       }
@@ -252,7 +259,7 @@ export async function POST(request: Request) {
 
     if (action === "update_jar_status") {
       const id = String(body.id || "");
-      const status = String(body.status || "") as HomeTab;
+      const status = normalizeStatus(String(body.status || ""));
       if (!id || !(HOME_TABS as string[]).includes(status)) {
         return NextResponse.json({ error: "Bad request" }, { status: 400 });
       }

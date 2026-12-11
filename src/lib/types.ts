@@ -1,10 +1,10 @@
 export type Role = "admin" | "tech";
 export type HomeTab =
-  | "DIRTY incoming"
-  | "NEED INSPECTION"
-  | "NEED REDRESS"
-  | "NEED TEST"
-  | "REDRESSED/FIELD READY";
+  | "Dirty incoming"
+  | "Inspection"
+  | "Build/redress"
+  | "Test & quality"
+  | "Redressed/field ready";
 export type TicketDirection = "Incoming" | "Outgoing";
 export type TicketCondition = "Dirty" | "Clean";
 
@@ -47,19 +47,40 @@ export type ShopState = {
 };
 
 export const HOME_TABS: HomeTab[] = [
-  "DIRTY incoming",
-  "NEED INSPECTION",
-  "NEED REDRESS",
-  "NEED TEST",
-  "REDRESSED/FIELD READY",
+  "Dirty incoming",
+  "Inspection",
+  "Build/redress",
+  "Test & quality",
+  "Redressed/field ready",
 ];
 
 export const NEXT_TAB: Partial<Record<HomeTab, HomeTab>> = {
-  "DIRTY incoming": "NEED INSPECTION",
-  "NEED INSPECTION": "NEED REDRESS",
-  "NEED REDRESS": "NEED TEST",
-  "NEED TEST": "REDRESSED/FIELD READY",
+  "Dirty incoming": "Inspection",
+  Inspection: "Build/redress",
+  "Build/redress": "Test & quality",
+  "Test & quality": "Redressed/field ready",
 };
+
+/** Map legacy status labels (and aliases) onto the current tab names. */
+export function normalizeStatus(status: string): HomeTab {
+  const key = status.trim().toLowerCase();
+  const legacy: Record<string, HomeTab> = {
+    "dirty incoming": "Dirty incoming",
+    "diry incoming": "Dirty incoming",
+    "dirty/need re-dress": "Dirty incoming",
+    "need inspection": "Inspection",
+    inspection: "Inspection",
+    "need redress": "Build/redress",
+    "build/redress": "Build/redress",
+    "need test": "Test & quality",
+    "test & quality": "Test & quality",
+    "test and quality": "Test & quality",
+    "redressed/field ready": "Redressed/field ready",
+  };
+  if (legacy[key]) return legacy[key];
+  if ((HOME_TABS as string[]).includes(status)) return status as HomeTab;
+  return "Dirty incoming";
+}
 
 export const LOCATIONS = [
   "Hobbs",
@@ -77,7 +98,7 @@ export const SAMPLE_JARS: Jar[] = [
     jarType: "Drilling",
     mechanism: "Hydraulic",
     customer: "Red River Energy",
-    status: "NEED REDRESS",
+    status: "Build/redress",
     location: "Hobbs",
     bay: "Bay 2 / Stand 4",
     receivedAt: "2026-10-28",
@@ -89,7 +110,7 @@ export const SAMPLE_JARS: Jar[] = [
     jarType: "Fishing",
     mechanism: "Mechanical",
     customer: "Gulf Coast Drilling",
-    status: "NEED TEST",
+    status: "Test & quality",
     location: "Midland",
     bay: "Test bay",
     receivedAt: "2026-09-15",
@@ -101,7 +122,7 @@ export const SAMPLE_JARS: Jar[] = [
     jarType: "Drilling",
     mechanism: "Hydro-mechanical",
     customer: "Permian Basin Partners",
-    status: "DIRTY incoming",
+    status: "Dirty incoming",
     location: "Yukon",
     bay: "Receiving rack",
     receivedAt: "2026-11-18",
@@ -113,7 +134,7 @@ export const SAMPLE_JARS: Jar[] = [
     jarType: "Drilling",
     mechanism: "Hydraulic",
     customer: "Basin Ops",
-    status: "NEED INSPECTION",
+    status: "Inspection",
     location: "McLoud Jar Division",
     bay: "Bay 1",
     receivedAt: "2026-11-20",
@@ -125,7 +146,7 @@ export const SAMPLE_JARS: Jar[] = [
     jarType: "Drilling",
     mechanism: "Hydraulic",
     customer: "Field Ready Stock",
-    status: "REDRESSED/FIELD READY",
+    status: "Redressed/field ready",
     location: "Kilgore Rental Shop",
     bay: "Ready rack A",
     receivedAt: "2026-11-10",

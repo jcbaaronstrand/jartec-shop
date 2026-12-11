@@ -5,8 +5,8 @@ import {
   type ShopState,
   type Ticket,
   type ToolGroup,
-  HOME_TABS,
   SAMPLE_JARS,
+  normalizeStatus,
   today,
   uid,
 } from "./types";
@@ -38,9 +38,7 @@ type TicketRow = {
 };
 
 function mapJar(r: JarRow): Jar {
-  const status = (HOME_TABS as string[]).includes(r.status)
-    ? (r.status as HomeTab)
-    : "DIRTY incoming";
+  const status = normalizeStatus(r.status);
   const received =
     typeof r.received_at === "string"
       ? r.received_at.slice(0, 10)

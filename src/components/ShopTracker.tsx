@@ -35,7 +35,7 @@ export default function ShopTracker() {
   const [pin, setPin] = useState("");
   const [authError, setAuthError] = useState("");
   const [state, setState] = useState<ShopState>(emptyState);
-  const [tab, setTab] = useState<HomeTab>("DIRTY incoming");
+  const [tab, setTab] = useState<HomeTab>("Dirty incoming");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
