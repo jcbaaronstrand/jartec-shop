@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { sql } from "./db";
 
 const MAX_FAILS = 5;
+const GLOBAL_MAX_FAILS = 25;
 const LOCK_MINUTES = 30;
 const GUEST_MAX_PER_WINDOW = 10;
 const GUEST_WINDOW_MINUTES = 60;
@@ -17,6 +18,8 @@ async function ensureLockoutTable() {
 }
 
 /** Stable lockout key from client IP (never log the raw IP). */
+export const GLOBAL_PIN_KEY = "pin:global";
+
 export function clientLockKey(request: Request, kind: "pin" | "guest"): string {
   const forwarded = request.headers.get("x-forwarded-for") || "";
   const ip =
@@ -56,7 +59,10 @@ export async function getLockoutStatus(key: string): Promise<{
   return { locked: false, fails: row.fails, retryAfterSec: 0 };
 }
 
-export async function recordFailedPin(key: string): Promise<{
+export async function recordFailedPin(
+  key: string,
+  maxFails = key === GLOBAL_PIN_KEY ? GLOBAL_MAX_FAILS : MAX_FAILS,
+): Promise<{
   locked: boolean;
   fails: number;
   retryAfterSec: number;
@@ -65,7 +71,7 @@ export async function recordFailedPin(key: string): Promise<{
   const current = await getLockoutStatus(key);
   if (current.locked) return current;
   const fails = current.fails + 1;
-  if (fails >= MAX_FAILS) {
+  if (fails >= maxFails) {
     await sql(
       `insert into auth_lockout (key, fails, locked_until)
        values ($1, $2, now() + make_interval(mins => $3))

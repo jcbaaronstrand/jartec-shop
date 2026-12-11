@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { redactShopStateForGuest } from "@/lib/guestState";
+import { consumeGuestTicketQuota } from "@/lib/quotas";
 import {
   bulkUpdateJars,
   clearHandoff,
@@ -175,8 +176,12 @@ export async function POST(request: Request) {
       const returnExpected = String(body.returnExpected || "").trim() || null;
       const photoId = body.photoId ? String(body.photoId) : null;
       const actorName = session.name;
+      const isGuest = session.role === "guest";
       if (tools.length === 0) {
         return NextResponse.json({ error: "Add at least one A#" }, { status: 400 });
+      }
+      if (tools.length > 20) {
+        return NextResponse.json({ error: "Too many A#s on one ticket (max 20)" }, { status: 400 });
       }
       if (!routeLocation) {
         return NextResponse.json(
@@ -189,6 +194,66 @@ export async function POST(request: Request) {
           { status: 400 },
         );
       }
+      // Guests may only log a request — never mutate the jar register.
+      if (isGuest) {
+        const quota = await consumeGuestTicketQuota(request);
+        if (!quota.ok) {
+          const mins = Math.max(1, Math.ceil(quota.retryAfterSec / 60));
+          return NextResponse.json(
+            { error: `Guest ticket limit reached. Try again in ~${mins} min.` },
+            { status: 429 },
+          );
+        }
+        const tickets: Ticket[] = [];
+        const routeNote =
+          direction === "Incoming" ? `From: ${routeLocation}` : `To: ${routeLocation}`;
+        for (const tool of tools) {
+          const jarType = tool.jarType || "Drilling";
+          const mechanism = tool.mechanism || "Hydraulic";
+          const ticket: Ticket = {
+            id: uid("tk"),
+            serial: tool.serial,
+            direction,
+            condition,
+            location: routeLocation,
+            notes: [
+              "GUEST REQUEST — awaiting staff (board unchanged)",
+              routeNote,
+              `${jarType}/${mechanism}`,
+              jobNumber ? `Job: ${jobNumber}` : "",
+              returnExpected ? `Return expected: ${returnExpected}` : "",
+              bay ? `Bay: ${bay}` : "",
+              notes,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            createdAt: today(),
+            createdBy: actorName,
+            jarId: "",
+            photoId: null,
+            jobNumber,
+            returnExpected,
+          };
+          await insertTicket(ticket);
+          tickets.push(ticket);
+        }
+        await writeAudit(
+          actorName,
+          "guest_ticket_request",
+          `${direction} ${condition} → ${routeLocation}: ${tools.map((t) => t.serial).join(", ")}`,
+        );
+        const fullState = await getShopState();
+        return NextResponse.json({
+          ok: true,
+          tickets,
+          ticket: tickets[0],
+          blocked: [],
+          nextStatus: null,
+          guestRequest: true,
+          state: redactShopStateForGuest(fullState),
+        });
+      }
+
       if (direction === "Incoming" && condition === "Dirty" && !photoId) {
         return NextResponse.json(
           { error: "Photo required for Dirty incoming tickets" },
@@ -297,15 +362,13 @@ export async function POST(request: Request) {
         `${direction} ${condition} → ${routeLocation}: ${tools.map((t) => t.serial).join(", ")}`,
       );
 
-      const fullState = await getShopState();
       return NextResponse.json({
         ok: true,
         tickets,
         ticket: tickets[0],
         blocked: [],
         nextStatus,
-        state:
-          session.role === "guest" ? redactShopStateForGuest(fullState) : fullState,
+        state: await getShopState(),
       });
     }
 

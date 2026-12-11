@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { consumePhotoQuota } from "@/lib/quotas";
 import { savePhoto } from "@/lib/shop";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +44,17 @@ export async function POST(request: Request) {
   try {
     const session = await getSession();
     if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+    if (session.role === "guest") {
+      return NextResponse.json({ error: "Staff only" }, { status: 403 });
+    }
+    const quota = await consumePhotoQuota(request);
+    if (!quota.ok) {
+      const mins = Math.max(1, Math.ceil(quota.retryAfterSec / 60));
+      return NextResponse.json(
+        { error: `Photo upload limit reached. Try again in ~${mins} min.` },
+        { status: 429 },
+      );
+    }
 
     const form = await request.formData();
     const file = form.get("photo");

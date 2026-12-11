@@ -802,7 +802,9 @@ export default function ShopTracker() {
       ) : null}
 
       {isGuest ? (
-        <p className="muted guest-banner">Guest mode — view only. Use Logistics to create Incoming/Outgoing Dirty or Clean tickets.</p>
+        <p className="muted guest-banner">
+          Guest mode — view the board and submit Logistics requests. Staff PIN applies board changes.
+        </p>
       ) : null}
 
       {state.groups.length > 0 ? (
@@ -1305,7 +1307,10 @@ export default function ShopTracker() {
                   disabled={
                     busy ||
                     (ticketTools.length === 0 && !parseSerials(ticketSerialDraft).length) ||
-                    (ticketDir === "Incoming" && ticketCond === "Dirty" && !ticketPhoto)
+                    (!isGuest &&
+                      ticketDir === "Incoming" &&
+                      ticketCond === "Dirty" &&
+                      !ticketPhoto)
                   }
                   onClick={async () => {
                     setBusy(true);
@@ -1325,12 +1330,17 @@ export default function ShopTracker() {
                         setNotice("Add at least one A#");
                         return;
                       }
-                      if (ticketDir === "Incoming" && ticketCond === "Dirty" && !ticketPhoto) {
+                      if (
+                        !isGuest &&
+                        ticketDir === "Incoming" &&
+                        ticketCond === "Dirty" &&
+                        !ticketPhoto
+                      ) {
                         setNotice("Photo required for Dirty incoming");
                         return;
                       }
                       let photoId: string | null = null;
-                      if (ticketPhoto) {
+                      if (!isGuest && ticketPhoto) {
                         if (!navigator.onLine) {
                           setNotice("Photo needs network — connect, then save.");
                           return;
@@ -1357,6 +1367,9 @@ export default function ShopTracker() {
                         photoId,
                       });
                       if (ok) {
+                        if (isGuest) {
+                          setNotice("Request logged for staff — board unchanged");
+                        }
                         setTicketTools([]);
                         setTicketSerialDraft("");
                         setTicketBay("");

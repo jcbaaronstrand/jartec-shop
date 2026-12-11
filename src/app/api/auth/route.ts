@@ -8,6 +8,7 @@ import {
   sessionCookieOptions,
 } from "@/lib/auth";
 import {
+  GLOBAL_PIN_KEY,
   clearLockout,
   clientLockKey,
   getLockoutStatus,
@@ -75,10 +76,12 @@ export async function POST(request: Request) {
 
     const pinKey = clientLockKey(request, "pin");
     const lock = await getLockoutStatus(pinKey);
-    if (lock.locked) {
-      const mins = Math.max(1, Math.ceil(lock.retryAfterSec / 60));
+    const globalLock = await getLockoutStatus(GLOBAL_PIN_KEY);
+    if (lock.locked || globalLock.locked) {
+      const secs = Math.max(lock.retryAfterSec, globalLock.retryAfterSec);
+      const mins = Math.max(1, Math.ceil(secs / 60));
       return NextResponse.json(
-        { error: `Too many wrong PINs from this device. Try again in ~${mins} min.` },
+        { error: `Too many wrong PINs. Try again in ~${mins} min.` },
         { status: 429 },
       );
     }
@@ -99,14 +102,15 @@ export async function POST(request: Request) {
     const user = loginWithPin(pin);
     if (!user) {
       const next = await recordFailedPin(pinKey);
+      const global = await recordFailedPin(GLOBAL_PIN_KEY);
       try {
         await writeAudit("unknown", "pin_fail", `fails=${next.fails}`);
       } catch {
         /* ignore */
       }
-      if (next.locked) {
+      if (next.locked || global.locked) {
         return NextResponse.json(
-          { error: "Too many wrong PINs from this device. Locked for 30 minutes." },
+          { error: "Too many wrong PINs. Locked for 30 minutes." },
           { status: 429 },
         );
       }
@@ -118,6 +122,7 @@ export async function POST(request: Request) {
     }
 
     await clearLockout(pinKey);
+    // Do not clear the global bucket on success — it still throttles distributed guessing.
     try {
       await writeAudit(user.name, "login", user.role);
     } catch {
