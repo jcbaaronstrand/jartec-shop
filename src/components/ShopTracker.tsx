@@ -3,6 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FORM_LABELS, defaultFormFields, type FormKind } from "@/lib/forms";
 import {
+  PART_CATEGORIES,
+  type Part,
+  type PartCategory,
+  type PartPick,
+} from "@/lib/partsTypes";
+import {
   HOME_SHOP,
   HOME_TABS,
   JAR_TYPES,
@@ -77,7 +83,13 @@ export default function ShopTracker() {
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [screen, setScreen] = useState<"home" | "logistics" | "scan">("home");
+  const [screen, setScreen] = useState<"home" | "logistics" | "scan" | "parts">("home");
+  const [parts, setParts] = useState<Part[]>([]);
+  const [partPicks, setPartPicks] = useState<PartPick[]>([]);
+  const [partsQuery, setPartsQuery] = useState("");
+  const [partsCategory, setPartsCategory] = useState<PartCategory | "All">("All");
+  const [partsSerial, setPartsSerial] = useState("");
+  const [partsBusyId, setPartsBusyId] = useState<string | null>(null);
 
   const [ticketDir, setTicketDir] = useState<TicketDirection>("Incoming");
   const [ticketCond, setTicketCond] = useState<TicketCondition>("Dirty");
@@ -120,7 +132,14 @@ export default function ShopTracker() {
         const me = await apiJson<{ user: SessionUser | null }>("/api/auth");
         if (cancelled) return;
         setUser(me.user);
-        if (me.user) await refresh();
+        if (me.user) {
+          await refresh();
+          const inv = await apiJson<{ parts: Part[]; picks: PartPick[] }>("/api/parts");
+          if (!cancelled) {
+            setParts(inv.parts);
+            setPartPicks(inv.picks);
+          }
+        }
       } catch {
         /* signed out */
       } finally {
@@ -159,6 +178,43 @@ export default function ShopTracker() {
     return map;
   }, [scopedJars]);
 
+  const partsTool = useMemo(() => {
+    const serial = partsSerial.trim().toUpperCase();
+    if (!serial) return null;
+    return scopedJars.find((j) => j.serial.toUpperCase() === serial) || null;
+  }, [partsSerial, scopedJars]);
+
+  const visibleParts = useMemo(() => {
+    const q = partsQuery.trim().toUpperCase();
+    return parts
+      .filter((p) => (partsCategory === "All" ? true : p.category === partsCategory))
+      .filter((p) => {
+        if (!q) return true;
+        return (
+          p.sku.toUpperCase().includes(q) ||
+          p.name.toUpperCase().includes(q) ||
+          p.binLocation.toUpperCase().includes(q)
+        );
+      })
+      .filter((p) => {
+        if (!partsTool) return true;
+        const typeOk = p.jarType === "Any" || p.jarType === partsTool.jarType;
+        const mechOk = p.mechanism === "Any" || p.mechanism === partsTool.mechanism;
+        return typeOk && mechOk;
+      })
+      .sort((a, b) => {
+        const aLow = a.qtyOnHand <= a.reorderAt ? 0 : 1;
+        const bLow = b.qtyOnHand <= b.reorderAt ? 0 : 1;
+        if (aLow !== bLow) return aLow - bLow;
+        return a.name.localeCompare(b.name);
+      });
+  }, [parts, partsCategory, partsQuery, partsTool]);
+
+  const lowPartsCount = useMemo(
+    () => parts.filter((p) => p.qtyOnHand <= p.reorderAt).length,
+    [parts],
+  );
+
   const aging = useMemo(() => {
     let agingCount = 0;
     let overdueCount = 0;
@@ -172,7 +228,7 @@ export default function ShopTracker() {
 
   const visibleJars = useMemo(() => {
     const q = search.trim().toUpperCase();
-    let list = scopedJars;
+    const list = scopedJars;
     if (q) {
       return list.filter(
         (j) =>
@@ -427,6 +483,15 @@ export default function ShopTracker() {
     if (res.error) setNotice(`Offline sync: ${res.error}`);
   }
 
+  function openStatusTab(next: HomeTab) {
+    setScreen("home");
+    setTab(next);
+    setGroupFilter(null);
+    setSearch("");
+    setSelected(new Set());
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   function openLogistics() {
     setTicketTools([]);
     setTicketSerialDraft("");
@@ -443,6 +508,61 @@ export default function ShopTracker() {
     setTicketReturn("");
     setSlipTickets(null);
     setScreen("logistics");
+  }
+
+  async function loadParts(serial?: string) {
+    const q = serial?.trim()
+      ? `?serial=${encodeURIComponent(serial.trim().toUpperCase())}`
+      : "";
+    const data = await apiJson<{ parts: Part[]; picks: PartPick[] }>(`/api/parts${q}`);
+    setParts(data.parts);
+    setPartPicks(data.picks);
+  }
+
+  function openParts(prefillSerial?: string) {
+    const serial = (prefillSerial || "").trim().toUpperCase();
+    setPartsQuery("");
+    setPartsCategory("All");
+    setPartsSerial(serial);
+    setScreen("parts");
+    void loadParts(serial).catch((e) =>
+      setNotice(e instanceof Error ? e.message : "Could not load parts"),
+    );
+  }
+
+  async function runPartAction(
+    action: "pick" | "receive" | "set_qty",
+    partId: string,
+    qty: number,
+  ) {
+    if (busy || partsBusyId) return;
+    setPartsBusyId(partId);
+    setBusy(true);
+    try {
+      const data = await apiJson<{ parts: Part[]; picks?: PartPick[] }>("/api/parts", {
+        method: "POST",
+        body: JSON.stringify({
+          action,
+          partId,
+          qty,
+          serial: partsSerial.trim().toUpperCase(),
+        }),
+      });
+      setParts(data.parts);
+      if (data.picks) setPartPicks(data.picks);
+      setNotice(
+        action === "pick"
+          ? `Picked ×${qty}${partsSerial ? ` for ${partsSerial}` : ""}`
+          : action === "receive"
+            ? `Received ×${qty}`
+            : `Set qty to ${qty}`,
+      );
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Parts action failed");
+    } finally {
+      setPartsBusyId(null);
+      setBusy(false);
+    }
   }
 
   function printLabel(serial: string) {
@@ -990,14 +1110,23 @@ export default function ShopTracker() {
       <nav className="quick-access" aria-label="Quick access">
         <button
           type="button"
-          onClick={() => {
-            setScreen("home");
-            setSearch("");
-            setGroupFilter(null);
-            setSelected(new Set());
-            setTab("Dirty incoming");
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }}
+          className={tab === "Build/redress" && !groupFilter && !search && screen === "home" ? "on" : ""}
+          onClick={() => openStatusTab("Build/redress")}
+        >
+          <strong>Build</strong>
+          <span>{counts["Build/redress"] || 0}</span>
+        </button>
+        <button
+          type="button"
+          className={screen === "parts" ? "on" : ""}
+          onClick={() => openParts()}
+        >
+          <strong>Parts</strong>
+          <span>{lowPartsCount ? `${lowPartsCount} low` : "Seals"}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => openStatusTab("Dirty incoming")}
         >
           <strong>Home</strong>
           <span>Queue</span>
@@ -1017,6 +1146,14 @@ export default function ShopTracker() {
           <strong>Logistics</strong>
           <span>Ticket</span>
         </button>
+        <button
+          type="button"
+          className={tab === "Test & quality" && !groupFilter && !search && screen === "home" ? "on" : ""}
+          onClick={() => openStatusTab("Test & quality")}
+        >
+          <strong>Quality</strong>
+          <span>{counts["Test & quality"] || 0}</span>
+        </button>
         {canMutateBoard ? (
           <button
             type="button"
@@ -1034,15 +1171,8 @@ export default function ShopTracker() {
         )}
         <button
           type="button"
-          className={tab === "Redressed/field ready" && !groupFilter && !search ? "on" : ""}
-          onClick={() => {
-            setScreen("home");
-            setTab("Redressed/field ready");
-            setGroupFilter(null);
-            setSearch("");
-            setSelected(new Set());
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }}
+          className={tab === "Redressed/field ready" && !groupFilter && !search && screen === "home" ? "on" : ""}
+          onClick={() => openStatusTab("Redressed/field ready")}
         >
           <strong>Ready</strong>
           <span>{counts["Redressed/field ready"] || 0}</span>
@@ -1083,6 +1213,161 @@ export default function ShopTracker() {
                     }}
                   />
                 </label>
+              </>
+            ) : null}
+
+            {screen === "parts" ? (
+              <>
+                <h2>Parts / Seals</h2>
+                <p className="muted">
+                  Pick inventory against a tool A#. List filters to fit that jar type & mechanism.
+                </p>
+                <label>
+                  Tool A# (for pick)
+                  <div className="bulk-row">
+                    <input
+                      value={partsSerial}
+                      onChange={(e) => setPartsSerial(e.target.value.toUpperCase())}
+                      onBlur={() => {
+                        const serial = partsSerial.trim().toUpperCase();
+                        if (serial) void loadParts(serial).catch(() => undefined);
+                      }}
+                      placeholder="A-6501"
+                      autoCapitalize="characters"
+                    />
+                    <button
+                      type="button"
+                      className="ghost"
+                      onClick={() => {
+                        const firstBuild = scopedJars.find((j) => j.status === "Build/redress");
+                        if (firstBuild) {
+                          setPartsSerial(firstBuild.serial);
+                          void loadParts(firstBuild.serial).catch(() => undefined);
+                        } else {
+                          setNotice("No Build/redress tools on the board");
+                        }
+                      }}
+                    >
+                      Build tool
+                    </button>
+                  </div>
+                </label>
+                {partsTool ? (
+                  <p className="parts-tool-chip">
+                    <strong>{partsTool.serial}</strong>
+                    <span>
+                      {partsTool.jarType} · {partsTool.mechanism} · {partsTool.status}
+                    </span>
+                  </p>
+                ) : partsSerial.trim() ? (
+                  <p className="muted">A# not on board yet — pick still records the serial.</p>
+                ) : (
+                  <p className="muted">Enter an A# before picking so stock attaches to the tool.</p>
+                )}
+                <label>
+                  Search SKU / name / bin
+                  <input
+                    value={partsQuery}
+                    onChange={(e) => setPartsQuery(e.target.value)}
+                    placeholder="Seal kit, OR-214, Bin A1…"
+                  />
+                </label>
+                <div className="parts-cats" role="tablist" aria-label="Part categories">
+                  <button
+                    type="button"
+                    className={partsCategory === "All" ? "on" : ""}
+                    onClick={() => setPartsCategory("All")}
+                  >
+                    All
+                  </button>
+                  {PART_CATEGORIES.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={partsCategory === c ? "on" : ""}
+                      onClick={() => setPartsCategory(c)}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+                <ul className="parts-list">
+                  {visibleParts.length === 0 ? (
+                    <li className="muted">No parts match this filter.</li>
+                  ) : (
+                    visibleParts.map((p) => {
+                      const low = p.qtyOnHand <= p.reorderAt;
+                      return (
+                        <li key={p.id} className={low ? "low" : ""}>
+                          <div className="parts-meta">
+                            <strong>{p.name}</strong>
+                            <span className="muted">
+                              {p.sku} · {p.category}
+                              {p.binLocation ? ` · ${p.binLocation}` : ""}
+                              {p.jarType !== "Any" || p.mechanism !== "Any"
+                                ? ` · ${p.jarType}/${p.mechanism}`
+                                : ""}
+                            </span>
+                            <span className={low ? "parts-qty low" : "parts-qty"}>
+                              {p.qtyOnHand} {p.unit}
+                              {low ? " · reorder" : ""}
+                            </span>
+                          </div>
+                          <div className="parts-actions">
+                            {canMutateBoard ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="primary"
+                                  disabled={busy || !!partsBusyId || p.qtyOnHand < 1}
+                                  onClick={() => void runPartAction("pick", p.id, 1)}
+                                >
+                                  Pick 1
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  disabled={busy || !!partsBusyId}
+                                  onClick={() => void runPartAction("receive", p.id, 1)}
+                                >
+                                  +1 stock
+                                </button>
+                              </>
+                            ) : (
+                              <span className="muted">View only</span>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })
+                  )}
+                </ul>
+                {partPicks.length ? (
+                  <section className="parts-picks">
+                    <p className="section-label">
+                      Recent picks{partsSerial.trim() ? ` · ${partsSerial.trim().toUpperCase()}` : ""}
+                    </p>
+                    <ul>
+                      {partPicks.slice(0, 12).map((pk) => (
+                        <li key={pk.id}>
+                          <strong>
+                            {pk.sku} ×{pk.qty}
+                          </strong>
+                          <span className="muted">
+                            {pk.note === "receive"
+                              ? " received"
+                              : pk.note === "set"
+                                ? " set"
+                                : pk.serial
+                                  ? ` → ${pk.serial}`
+                                  : ""}{" "}
+                            · {pk.actor} · {new Date(pk.createdAt).toLocaleString()}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
               </>
             ) : null}
 
@@ -1413,6 +1698,17 @@ export default function ShopTracker() {
                     {jar.jobNumber ? ` · Job ${jar.jobNumber}` : ""}
                   </p>
                   <p className="muted">{jar.status} · {jar.bay || "no bay"}</p>
+                  <div className="bulk-row">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailJarId(null);
+                        openParts(jar.serial);
+                      }}
+                    >
+                      Parts / Seals
+                    </button>
+                  </div>
 
                   {canMutateBoard ? (
                     <section className="ticket-tools">
