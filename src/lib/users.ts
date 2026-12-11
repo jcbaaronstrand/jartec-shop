@@ -21,7 +21,7 @@ function pinFromEnv(name: string): string {
 
 /** Server-only shop roster. PINs come from env/secrets only — never hardcoded. */
 export function getShopUsers(): ShopUser[] {
-  return [
+  const roster: ShopUser[] = [
     {
       id: "jacob",
       name: "Jacob Aaron Strand",
@@ -46,7 +46,8 @@ export function getShopUsers(): ShopUser[] {
       pin: pinFromEnv("JARTEC_PIN_YARD"),
       role: "yard",
     },
-  ].filter((user) => user.pin.length === 4);
+  ];
+  return roster.filter((user) => user.pin.length === 4);
 }
 
 export const GUEST_USER: SessionUser = {

@@ -172,7 +172,7 @@ export default function ShopTracker() {
 
   const visibleJars = useMemo(() => {
     const q = search.trim().toUpperCase();
-    let list = scopedJars;
+    const list = scopedJars;
     if (q) {
       return list.filter(
         (j) =>
