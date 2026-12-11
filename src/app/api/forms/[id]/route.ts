@@ -10,6 +10,9 @@ export async function GET(
 ) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  if (session.role !== "admin" && session.role !== "tech") {
+    return NextResponse.json({ error: "Staff only" }, { status: 403 });
+  }
   const { id } = await context.params;
   const doc = await getRunDocumentPdf(id);
   if (!doc?.pdf_bytes) return NextResponse.json({ error: "Not found" }, { status: 404 });

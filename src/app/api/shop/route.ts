@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { redactShopStateForGuest } from "@/lib/guestState";
 import {
   bulkUpdateJars,
   clearHandoff,
@@ -102,7 +103,8 @@ export async function GET() {
     const session = await requireSession();
     if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
     const state = await getShopState();
-    return NextResponse.json(state, {
+    const payload = session.role === "guest" ? redactShopStateForGuest(state) : state;
+    return NextResponse.json(payload, {
       headers: { "cache-control": "private, no-store" },
     });
   } catch (error) {
@@ -295,13 +297,15 @@ export async function POST(request: Request) {
         `${direction} ${condition} → ${routeLocation}: ${tools.map((t) => t.serial).join(", ")}`,
       );
 
+      const fullState = await getShopState();
       return NextResponse.json({
         ok: true,
         tickets,
         ticket: tickets[0],
         blocked: [],
         nextStatus,
-        state: await getShopState(),
+        state:
+          session.role === "guest" ? redactShopStateForGuest(fullState) : fullState,
       });
     }
 

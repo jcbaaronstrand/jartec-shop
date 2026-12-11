@@ -445,13 +445,23 @@ export default function ShopTracker() {
     setScreen("logistics");
   }
 
+  function escapeHtml(value: string) {
+    return value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function printLabel(serial: string) {
     const w = window.open("", "_blank", "noopener,noreferrer,width=420,height=320");
     if (!w) {
       setNotice("Allow pop-ups to print labels");
       return;
     }
-    w.document.write(`<!doctype html><title>${serial}</title>
+    const safe = escapeHtml(serial);
+    w.document.write(`<!doctype html><title>${safe}</title>
       <style>
         body{font-family:Arial,sans-serif;display:grid;place-items:center;height:100vh;margin:0}
         .label{border:2px dashed #0a0a0a;padding:28px 36px;text-align:center}
@@ -461,7 +471,7 @@ export default function ShopTracker() {
       </style>
       <div class="label">
         <div class="brand">JARTEC · MCLOUD</div>
-        <div class="serial">${serial}</div>
+        <div class="serial">${safe}</div>
         <div class="sub">Scan / wedge this A#</div>
       </div>
       <script>window.onload=()=>window.print()</script>`);
@@ -1285,7 +1295,7 @@ export default function ShopTracker() {
                   Photo {ticketDir === "Incoming" && ticketCond === "Dirty" ? "(required)" : "(optional)"}
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
                     capture="environment"
                     onChange={(e) => setTicketPhoto(e.target.files?.[0] || null)}
                   />

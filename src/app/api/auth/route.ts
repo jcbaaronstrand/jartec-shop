@@ -7,10 +7,22 @@ import {
   loginWithPin,
   sessionCookieOptions,
 } from "@/lib/auth";
-import { clearLockout, getLockoutStatus, recordFailedPin } from "@/lib/lockout";
+import {
+  clearLockout,
+  clientLockKey,
+  getLockoutStatus,
+  pinAttemptsRemaining,
+  recordFailedPin,
+  recordGuestLogin,
+} from "@/lib/lockout";
 import { writeAudit } from "@/lib/shop";
+import { hasConfiguredPinUsers } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
+
+function delay(ms: number) {
+  return new Promise((r) => setTimeout(r, ms));
+}
 
 export async function GET() {
   const session = await getSession();
@@ -41,6 +53,15 @@ export async function POST(request: Request) {
     }
 
     if (body.action === "guest") {
+      const guestKey = clientLockKey(request, "guest");
+      const gate = await recordGuestLogin(guestKey);
+      if (!gate.allowed) {
+        const mins = Math.max(1, Math.ceil(gate.retryAfterSec / 60));
+        return NextResponse.json(
+          { error: `Guest entry limited. Try again in ~${mins} min.` },
+          { status: 429 },
+        );
+      }
       const user = loginAsGuest();
       try {
         await writeAudit(user.name, "login", "guest");
@@ -52,19 +73,32 @@ export async function POST(request: Request) {
       return res;
     }
 
-    const lock = await getLockoutStatus();
+    const pinKey = clientLockKey(request, "pin");
+    const lock = await getLockoutStatus(pinKey);
     if (lock.locked) {
       const mins = Math.max(1, Math.ceil(lock.retryAfterSec / 60));
       return NextResponse.json(
-        { error: `Too many wrong PINs. Try again in ~${mins} min.` },
+        { error: `Too many wrong PINs from this device. Try again in ~${mins} min.` },
         { status: 429 },
       );
     }
 
+    if (!hasConfiguredPinUsers()) {
+      return NextResponse.json(
+        {
+          error:
+            "Shop PINs are not configured. Set JARTEC_PIN_* secrets in Apps → App Secrets, then retry.",
+        },
+        { status: 503 },
+      );
+    }
+
     const pin = String(body.pin || "");
+    // Small constant delay frustrates rapid guessing without hurting real use.
+    await delay(250 + Math.floor(Math.random() * 200));
     const user = loginWithPin(pin);
     if (!user) {
-      const next = await recordFailedPin();
+      const next = await recordFailedPin(pinKey);
       try {
         await writeAudit("unknown", "pin_fail", `fails=${next.fails}`);
       } catch {
@@ -72,18 +106,18 @@ export async function POST(request: Request) {
       }
       if (next.locked) {
         return NextResponse.json(
-          { error: "Too many wrong PINs. Locked for 15 minutes." },
+          { error: "Too many wrong PINs from this device. Locked for 30 minutes." },
           { status: 429 },
         );
       }
-      const left = Math.max(0, 5 - next.fails);
+      const left = pinAttemptsRemaining(next.fails);
       return NextResponse.json(
         { error: left ? `Wrong PIN (${left} tries left)` : "Wrong PIN" },
         { status: 401 },
       );
     }
 
-    await clearLockout();
+    await clearLockout(pinKey);
     try {
       await writeAudit(user.name, "login", user.role);
     } catch {
