@@ -5,6 +5,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { BodyTooLargeError, readLimitedForm } from "@/lib/requestLimits";
 import { getSession } from "@/lib/auth";
+import { verifyActionPin, withActorCookie } from "@/lib/actionPin";
 import { FORM_LABELS, defaultFormFields } from "@/lib/forms";
 import { novResultToFormFields, parseNovPdfText } from "@/lib/novParse";
 import { generateFormPdf } from "@/lib/pdfForms";
@@ -15,12 +16,8 @@ import {
   findJarBySerial,
   stateFor,
   saveRunDocument,
-  uid,
-  upsertJar,
   writeAudit,
-  today,
 } from "@/lib/shop";
-import { HOME_SHOP } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +46,7 @@ function extractPdfText(bytes: Buffer): string {
 
 export async function POST(request: Request) {
   try {
-    const session = await getSession();
+    let session = await getSession();
     if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
     if (session.role !== "admin" && session.role !== "tech") {
       return NextResponse.json({ error: "Staff only" }, { status: 403 });
@@ -57,6 +54,14 @@ export async function POST(request: Request) {
 
     const form = await readLimitedForm(request, 12_100_000);
     const file = form.get("file");
+    const originalSession = session;
+    const verified = await verifyActionPin(session, form.get("pin"));
+    if (verified.error) return verified.error;
+    session = verified.user;
+    if (session.role !== "admin" && session.role !== "tech") {
+      return NextResponse.json({ error: "Staff only" }, { status: 403 });
+    }
+
     const jarId = String(form.get("jarId") || "");
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "NOV PDF file required" }, { status: 400 });
@@ -88,28 +93,11 @@ export async function POST(request: Request) {
     if (!jar && parsed.toolSerial) {
       jar = await findJarBySerial(parsed.toolSerial);
     }
-    // Auto-register tool from NOV sheet onto McLoud board if missing.
     if (!jar && parsed.toolSerial) {
-      const id = uid("jar");
-      jar = {
-        id,
-        serial: parsed.toolSerial.toUpperCase(),
-        jarType: /FISH/i.test(parsed.toolDescription || "") ? "Fishing" : "Drilling",
-        mechanism: /HYDRO/i.test(parsed.toolDescription || "")
-          ? "Hydro-mechanical"
-          : /MECH/i.test(parsed.toolDescription || "")
-            ? "Mechanical"
-            : "Hydraulic",
-        customer: "—",
-        jobNumber: parsed.jobNo || "",
-        status: "Test & quality",
-        location: HOME_SHOP,
-        bay: "",
-        receivedAt: today(),
-        lastMovedBy: session.name,
-        lastMovedAt: new Date().toISOString(),
-      };
-      await upsertJar(jar);
+      return NextResponse.json(
+        { error: "This tool is not registered. An admin must add it in ASSETRAK before uploading its report." },
+        { status: 409 },
+      );
     }
     if (!jar) {
       return NextResponse.json(
@@ -174,8 +162,9 @@ export async function POST(request: Request) {
       `${file.name} → ${jar.serial} ${parsed.kind} Yellowjacket PDF`,
     );
 
-    return NextResponse.json({
+    return withActorCookie(NextResponse.json({
       ok: true,
+      user: session,
       documentId: docId,
       kind: parsed.kind,
       serial: jar.serial,
@@ -186,7 +175,7 @@ export async function POST(request: Request) {
       sharefileNote,
       downloadPath: `/api/forms/${docId}`,
       state: await stateFor(session.role),
-    });
+    }), originalSession, session);
   } catch (error) {
     if (error instanceof BodyTooLargeError) {
       return NextResponse.json({ error: "PDF too large (max ~12MB)" }, { status: 413 });

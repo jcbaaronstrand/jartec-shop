@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { readLimitedJson } from "@/lib/requestLimits";
 import { getSession } from "@/lib/auth";
+import { verifyActionPin, withActorCookie } from "@/lib/actionPin";
 import { FORM_LABELS, defaultFormFields, isFormKind } from "@/lib/forms";
 import { generateFormPdf } from "@/lib/pdfForms";
 import { shareFileStatus, uploadPdfToShareFile } from "@/lib/sharefile";
@@ -33,7 +34,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const session = await getSession();
+    let session = await getSession();
     if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
     if (session.role !== "admin" && session.role !== "tech") {
       return NextResponse.json({ error: "Staff only" }, { status: 403 });
@@ -45,7 +46,16 @@ export async function POST(request: Request) {
       formKind?: string;
       fields?: Record<string, string>;
       uploadShareFile?: boolean;
+      pin?: string;
     };
+
+    const originalSession = session;
+    const verified = await verifyActionPin(session, body.pin);
+    if (verified.error) return verified.error;
+    session = verified.user;
+    if (session.role !== "admin" && session.role !== "tech") {
+      return NextResponse.json({ error: "Staff only" }, { status: 403 });
+    }
 
     const kindRaw = String(body.formKind || "");
     if (!isFormKind(kindRaw)) {
@@ -112,7 +122,7 @@ export async function POST(request: Request) {
       `${jar.serial} ${kindRaw}${sharefileUrl ? " → ShareFile" : ""}`,
     );
 
-    return NextResponse.json({
+    return withActorCookie(NextResponse.json({
       ok: true,
       documentId: docId,
       runId: run.id,
@@ -120,7 +130,8 @@ export async function POST(request: Request) {
       sharefileNote,
       downloadPath: `/api/forms/${docId}`,
       state: await stateFor(session.role),
-    });
+      user: session,
+    }), originalSession, session);
   } catch (error) {
     console.error(error);
     return NextResponse.json({ error: "Form generate failed" }, { status: 500 });

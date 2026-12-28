@@ -1,10 +1,11 @@
 import InstallPrompt from "@/components/InstallPrompt";
-import ShopTracker from "@/components/ShopTracker";
+import TrackerApp from "@/components/tracker/TrackerApp";
+import "./tracker.css";
 
 export default function Home() {
   return (
     <>
-      <ShopTracker />
+      <TrackerApp />
       <InstallPrompt />
     </>
   );
