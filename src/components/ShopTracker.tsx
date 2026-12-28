@@ -25,6 +25,7 @@ import {
   type TicketToolInput,
 } from "@/lib/types";
 import { enqueueAction, flushQueue, loadQueue } from "@/lib/offlineQueue";
+import GuestTicketRequests from "@/components/GuestTicketRequests";
 
 type SessionUser = { id: string; name: string; role: "admin" | "tech" | "yard" | "guest" };
 type TicketTool = TicketToolInput & { serial: string };
@@ -392,6 +393,12 @@ export default function ShopTracker() {
     setUser(null);
     setState(emptyState);
     setSelected(new Set());
+    setNotice("");
+    setSlipTickets(null);
+    setParts([]);
+    setPartPicks([]);
+    setDetailJarId(null);
+    setScreen("home");
   }
 
   async function runAction(body: Record<string, unknown>) {
@@ -408,6 +415,7 @@ export default function ShopTracker() {
         state?: ShopState;
         shipped?: number;
         tickets?: Ticket[];
+        pending?: boolean;
         error?: string;
       }>("/api/shop", {
         method: "POST",
@@ -418,6 +426,7 @@ export default function ShopTracker() {
       setSelected(new Set());
       if (typeof res.shipped === "number") setNotice(`Shipped ${res.shipped} Ready tool(s)`);
       if (res.tickets?.length) setSlipTickets(res.tickets);
+      if (res.pending) setNotice("Ticket submitted — waiting for staff approval.");
       void flushPending();
       return true;
     } catch (e) {
@@ -720,7 +729,7 @@ export default function ShopTracker() {
           >
             Continue as Guest
           </button>
-          <p className="muted guest-hint">View board · Logistics tickets (Incoming/Outgoing Dirty or Clean) only</p>
+          <p className="muted guest-hint">View tool status · Submit Logistics tickets for staff approval</p>
         </div>
       </main>
     );
@@ -912,7 +921,16 @@ export default function ShopTracker() {
       ) : null}
 
       {isGuest ? (
-        <p className="muted guest-banner">Guest mode — view only. Use Logistics to create Incoming/Outgoing Dirty or Clean tickets.</p>
+        <p className="muted guest-banner">Guest mode — view tool status. Tickets you submit in Logistics take effect after staff approval.</p>
+      ) : null}
+
+      {canMutateBoard || isGuest ? (
+        <GuestTicketRequests
+          requests={state.guestRequests || []}
+          canReview={canMutateBoard}
+          busy={busy}
+          onReview={(action, id) => void runAction({ action, id })}
+        />
       ) : null}
 
       {state.groups.length > 0 ? (
@@ -1293,7 +1311,9 @@ export default function ShopTracker() {
                 </div>
                 <ul className="parts-list">
                   {visibleParts.length === 0 ? (
-                    <li className="muted">No parts match this filter.</li>
+                    <li className="muted">
+                      {isGuest ? "Sign in with a staff PIN to view parts and seals." : "No parts match this filter."}
+                    </li>
                   ) : (
                     visibleParts.map((p) => {
                       const low = p.qtyOnHand <= p.reorderAt;
@@ -1377,9 +1397,14 @@ export default function ShopTracker() {
                 <p className="muted">
                   Create an incoming or outgoing ticket. Add multiple tools with type & mechanism.
                 </p>
+                {isGuest ? (
+                  <p className="muted">Staff must approve your ticket before it changes the board.</p>
+                ) : null}
                 {slipTickets?.length ? (
                   <section className="slip-card">
-                    <p className="section-label">Last slip</p>
+                    <p className="section-label">
+                      {isGuest ? "Last slip — submitted for staff approval" : "Last slip"}
+                    </p>
                     <pre className="slip-pre">{formatSlip(slipTickets)}</pre>
                     <div className="bulk-row">
                       <button type="button" onClick={() => printSlip(slipTickets)}>
@@ -1656,7 +1681,7 @@ export default function ShopTracker() {
                 </button>
                 {state.tickets.length > 0 ? (
                   <section className="logistics-history">
-                    <p className="section-label">Recent tickets</p>
+                    <p className="section-label">{isGuest ? "Your submitted tickets" : "Recent tickets"}</p>
                     <ul className="history-list">
                       {state.tickets.slice(0, 12).map((t) => (
                         <li key={t.id}>

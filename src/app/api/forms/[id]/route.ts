@@ -10,16 +10,23 @@ export async function GET(
 ) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  if (session.role !== "admin" && session.role !== "tech") {
+    return NextResponse.json({ error: "Staff only" }, { status: 403 });
+  }
   const { id } = await context.params;
   const doc = await getRunDocumentPdf(id);
   if (!doc?.pdf_bytes) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const bytes = Buffer.from(doc.pdf_bytes);
-  const filename = `${doc.serial}_${doc.title.replace(/\s+/g, "_")}.pdf`;
+  const filename = `${doc.serial}_${doc.title.replace(/\s+/g, "_")}.pdf`.replace(
+    /[^a-zA-Z0-9._-]/g,
+    "_",
+  );
   return new NextResponse(bytes, {
     headers: {
-      "content-type": doc.content_type || "application/pdf",
+      "content-type": "application/pdf",
       "content-disposition": `attachment; filename="${filename}"`,
       "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
     },
   });
 }

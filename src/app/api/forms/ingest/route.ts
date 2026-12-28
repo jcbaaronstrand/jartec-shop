@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
+import { BodyTooLargeError, readLimitedForm } from "@/lib/requestLimits";
 import { getSession } from "@/lib/auth";
 import { FORM_LABELS, defaultFormFields } from "@/lib/forms";
 import { novResultToFormFields, parseNovPdfText } from "@/lib/novParse";
@@ -12,7 +13,7 @@ import {
   ensureOpenRun,
   findJarById,
   findJarBySerial,
-  getShopState,
+  stateFor,
   saveRunDocument,
   uid,
   upsertJar,
@@ -31,6 +32,7 @@ function extractPdfText(bytes: Buffer): string {
     const result = spawnSync("python3", [script, tmp], {
       encoding: "utf8",
       maxBuffer: 8 * 1024 * 1024,
+      timeout: 15_000,
     });
     if (result.status !== 0) {
       throw new Error(result.stderr || "PDF text extract failed");
@@ -53,7 +55,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Staff only" }, { status: 403 });
     }
 
-    const form = await request.formData();
+    const form = await readLimitedForm(request, 12_100_000);
     const file = form.get("file");
     const jarId = String(form.get("jarId") || "");
     if (!(file instanceof File)) {
@@ -183,9 +185,12 @@ export async function POST(request: Request) {
       sharefileUrl,
       sharefileNote,
       downloadPath: `/api/forms/${docId}`,
-      state: await getShopState(),
+      state: await stateFor(session.role),
     });
   } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      return NextResponse.json({ error: "PDF too large (max ~12MB)" }, { status: 413 });
+    }
     console.error(error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Ingest failed" },

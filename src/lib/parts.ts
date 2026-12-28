@@ -323,26 +323,29 @@ export async function pickPart(input: {
   const rows = await sql<PartRow>("select * from parts where id = $1", [input.partId]);
   const part = rows[0];
   if (!part) throw new Error("Part not found");
-  if (Number(part.qty_on_hand) < qty) throw new Error(`Only ${part.qty_on_hand} on hand`);
-  await sql(
-    `update parts set qty_on_hand = qty_on_hand - $1, updated_at = now() where id = $2`,
-    [qty, input.partId],
-  );
-  await sql(
-    `insert into part_picks (id, part_id, jar_id, serial, qty, actor, note)
-     values ($1,$2,$3,$4,$5,$6,$7)`,
+  const next = await sql<PartRow>(
+    `with updated as (
+       update parts set qty_on_hand = qty_on_hand - $1, updated_at = now()
+       where id = $2 and qty_on_hand >= $1
+       returning *
+     ), recorded as (
+       insert into part_picks (id, part_id, jar_id, serial, qty, actor, note)
+       select $3, id, $4, $5, $1, $6, $7 from updated
+       returning id
+     )
+     select * from updated`,
     [
-      uid("pk"),
+      qty,
       input.partId,
+      uid("pk"),
       input.jarId || "",
       (input.serial || "").trim().toUpperCase(),
-      qty,
       input.actor,
       input.note || "",
     ],
   );
-  const next = await sql<PartRow>("select * from parts where id = $1", [input.partId]);
-  return mapPart(next[0]!);
+  if (!next[0]) throw new Error("Not enough stock on hand");
+  return mapPart(next[0]);
 }
 
 export async function receivePart(input: {

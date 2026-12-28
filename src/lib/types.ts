@@ -98,7 +98,16 @@ export type HandoffNote = {
   active: boolean;
 };
 
+export type GuestTicketRequest = {
+  id: string;
+  status: string;
+  createdAt: string;
+  tickets: Ticket[];
+  customer: string;
+};
+
 export type ShopState = {
+  guestRequests?: GuestTicketRequest[];
   jars: Jar[];
   tickets: Ticket[];
   groups: ToolGroup[];

@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { listGuestRequests } from "./guestTickets";
 import {
   type AuditEvent,
   type HandoffNote,
@@ -189,7 +190,7 @@ export async function listAudit(limit = 40): Promise<AuditEvent[]> {
   }));
 }
 
-async function ensureSeeded() {
+export async function ensureSeeded() {
   await ensureSchema();
   const rows = await sql<{ c: string }>("select count(*)::text as c from jars");
   if (Number(rows[0]?.c || 0) > 0) return;
@@ -255,9 +256,10 @@ export async function listDocuments(limit = 100): Promise<RunDocument[]> {
     sharefile_url: string;
     created_by: string;
     created_at: string | Date;
-    pdf_bytes: Buffer | Uint8Array | null;
+    has_pdf: boolean;
   }>(
-    `select id, run_id, jar_id, serial, form_kind, title, form_data, sharefile_url, created_by, created_at, pdf_bytes
+    `select id, run_id, jar_id, serial, form_kind, title, form_data, sharefile_url, created_by, created_at,
+            coalesce(octet_length(pdf_bytes), 0) > 0 as has_pdf
      from run_documents order by created_at desc limit $1`,
     [limit],
   );
@@ -276,7 +278,7 @@ export async function listDocuments(limit = 100): Promise<RunDocument[]> {
     createdBy: r.created_by,
     createdAt:
       typeof r.created_at === "string" ? r.created_at : new Date(r.created_at).toISOString(),
-    hasPdf: Boolean(r.pdf_bytes && (r.pdf_bytes as Buffer).length),
+    hasPdf: Boolean(r.has_pdf),
   }));
 }
 
@@ -378,6 +380,15 @@ export async function saveRunDocument(doc: {
   sharefileId?: string;
 }): Promise<string> {
   await ensureSchema();
+  if (doc.pdfBytes.length > 12_000_000 || JSON.stringify(doc.formData || {}).length > 100_000) {
+    throw new Error("Document is too large");
+  }
+  const usage = await sql<{ total: string }>(
+    "select coalesce(sum(octet_length(pdf_bytes)), 0)::text as total from run_documents",
+  );
+  if (Number(usage[0]?.total || 0) + doc.pdfBytes.length > 1000000000) {
+    throw new Error("Document storage is full");
+  }
   const id = uid("doc");
   await sql(
     `insert into run_documents
@@ -440,6 +451,7 @@ export async function getShopState(): Promise<ShopState> {
     handoff: await getActiveHandoff(),
     runs: await listRuns(80),
     documents: await listDocuments(100),
+    guestRequests: await listGuestRequests(),
   };
 }
 
@@ -506,15 +518,6 @@ export async function insertTicket(ticket: Ticket) {
       ticket.returnExpected || null,
     ],
   );
-}
-
-export async function savePhoto(contentType: string, bytes: Buffer): Promise<string> {
-  const id = uid("ph");
-  await sql(
-    `insert into ticket_photos (id, content_type, bytes) values ($1,$2,$3)`,
-    [id, contentType, bytes],
-  );
-  return id;
 }
 
 export async function getPhoto(id: string) {
@@ -594,3 +597,8 @@ export async function findJarById(id: string) {
 }
 
 export { today, uid };
+
+export async function stateFor(role: string): Promise<ShopState> {
+  const state = await getShopState();
+  return role === "admin" ? state : { ...state, audit: [] };
+}

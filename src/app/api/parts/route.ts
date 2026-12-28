@@ -14,6 +14,9 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  if (session.role === "guest") {
+    return NextResponse.json({ parts: [], picks: [] }, { headers: { "cache-control": "private, no-store" } });
+  }
   const url = new URL(req.url);
   const serial = url.searchParams.get("serial")?.trim() || undefined;
   const [parts, picks] = await Promise.all([
@@ -26,7 +29,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
-  if (session.role === "guest") {
+  if (session.role !== "admin" && session.role !== "tech") {
     return NextResponse.json({ error: "Staff only" }, { status: 403 });
   }
 
