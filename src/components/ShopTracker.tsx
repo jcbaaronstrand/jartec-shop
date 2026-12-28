@@ -27,6 +27,15 @@ import {
 import { enqueueAction, flushQueue, loadQueue } from "@/lib/offlineQueue";
 import GuestTicketRequests from "@/components/GuestTicketRequests";
 
+const QUICK_ACCESS_TITLES = [
+  "JARTRAK",
+  "SHOP FLOOR",
+  "FLOOR QUEUE",
+  "FIELD OPS",
+  "ADMIN ASSET",
+] as const;
+type QuickAccessTitle = (typeof QUICK_ACCESS_TITLES)[number];
+
 type SessionUser = { id: string; name: string; role: "admin" | "tech" | "yard" | "guest" };
 type TicketTool = TicketToolInput & { serial: string };
 
@@ -75,6 +84,8 @@ export default function ShopTracker() {
   const [pin, setPin] = useState("");
   const [authError, setAuthError] = useState("");
   const [state, setState] = useState<ShopState>(emptyState);
+  const [quickPage, setQuickPage] = useState<QuickAccessTitle>("FLOOR QUEUE");
+  const adminRef = useRef<HTMLElement>(null);
   const [tab, setTab] = useState<HomeTab>("Dirty incoming");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -399,6 +410,7 @@ export default function ShopTracker() {
     setPartPicks([]);
     setDetailJarId(null);
     setScreen("home");
+    setQuickPage("FLOOR QUEUE");
   }
 
   async function runAction(body: Record<string, unknown>) {
@@ -499,6 +511,31 @@ export default function ShopTracker() {
     setSearch("");
     setSelected(new Set());
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function openQuickPage(next: QuickAccessTitle) {
+    if (next === "ADMIN ASSET" && user?.role !== "admin") return;
+    if (next === "FIELD OPS") {
+      openLogistics();
+      return;
+    }
+    setQuickPage(next);
+    if (next === "SHOP FLOOR") {
+      openStatusTab("Build/redress");
+    } else if (next === "FLOOR QUEUE") {
+      openStatusTab("Dirty incoming");
+    } else {
+      setScreen("home");
+      setSearch("");
+      setGroupFilter(null);
+      setSelected(new Set());
+      if (next === "JARTRAK") {
+        searchRef.current?.focus();
+        searchRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (next === "ADMIN ASSET") {
+        window.setTimeout(() => adminRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
+      }
+    }
   }
 
   function openLogistics() {
@@ -870,6 +907,15 @@ export default function ShopTracker() {
         </button>
       </div>
 
+      <div className="chip-row" role="group" aria-label="Parts and logistics shortcuts">
+        <button type="button" className="chip" onClick={() => openParts()}>
+          Parts / Seals{lowPartsCount ? ` (${lowPartsCount} low)` : ""}
+        </button>
+        <button type="button" className="chip" onClick={() => openLogistics()}>
+          Logistics
+        </button>
+      </div>
+
       <nav className="tabs" aria-label="Workflow status">
         {HOME_TABS.map((t) => (
           <button
@@ -1097,7 +1143,7 @@ export default function ShopTracker() {
       ) : null}
 
       {isAdmin ? (
-        <section className="admin-foot">
+        <section className="admin-foot" ref={adminRef}>
           <button
             type="button"
             className="ghost"
@@ -1126,75 +1172,34 @@ export default function ShopTracker() {
       ) : null}
 
       <nav className="quick-access" aria-label="Quick access">
-        <button
-          type="button"
-          className={tab === "Build/redress" && !groupFilter && !search && screen === "home" ? "on" : ""}
-          onClick={() => openStatusTab("Build/redress")}
-        >
-          <strong>Build</strong>
-          <span>{counts["Build/redress"] || 0}</span>
-        </button>
-        <button
-          type="button"
-          className={screen === "parts" ? "on" : ""}
-          onClick={() => openParts()}
-        >
-          <strong>Parts</strong>
-          <span>{lowPartsCount ? `${lowPartsCount} low` : "Seals"}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => openStatusTab("Dirty incoming")}
-        >
-          <strong>Home</strong>
-          <span>Queue</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setScreen("home");
-            searchRef.current?.focus();
-            searchRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-          }}
-        >
-          <strong>Find</strong>
-          <span>A#</span>
-        </button>
-        <button type="button" className="primary" onClick={() => openLogistics()}>
-          <strong>Logistics</strong>
-          <span>Ticket</span>
-        </button>
-        <button
-          type="button"
-          className={tab === "Test & quality" && !groupFilter && !search && screen === "home" ? "on" : ""}
-          onClick={() => openStatusTab("Test & quality")}
-        >
-          <strong>Quality</strong>
-          <span>{counts["Test & quality"] || 0}</span>
-        </button>
-        {canMutateBoard ? (
-          <button
-            type="button"
-            disabled={busy || selected.size === 0}
-            onClick={() => void runAction({ action: "advance_jars", ids: [...selected] })}
-          >
-            <strong>Advance</strong>
-            <span>{selected.size ? `${selected.size}` : "—"}</span>
-          </button>
-        ) : (
-          <button type="button" disabled title="Staff only">
-            <strong>Advance</strong>
-            <span>Guest</span>
-          </button>
-        )}
-        <button
-          type="button"
-          className={tab === "Redressed/field ready" && !groupFilter && !search && screen === "home" ? "on" : ""}
-          onClick={() => openStatusTab("Redressed/field ready")}
-        >
-          <strong>Ready</strong>
-          <span>{counts["Redressed/field ready"] || 0}</span>
-        </button>
+        {QUICK_ACCESS_TITLES.map((title) => {
+          const active =
+            screen === "logistics"
+              ? title === "FIELD OPS"
+              : screen === "home" && quickPage === title;
+          const disabled = title === "ADMIN ASSET" && !isAdmin;
+          const subtitle: Record<QuickAccessTitle, string> = {
+            JARTRAK: "Find A#",
+            "SHOP FLOOR": "Build",
+            "FLOOR QUEUE": "Queue",
+            "FIELD OPS": "Logistics",
+            "ADMIN ASSET": isAdmin ? "Admin" : "Admin only",
+          };
+          return (
+            <button
+              key={title}
+              type="button"
+              className={title === "FIELD OPS" ? "primary" : active ? "on" : ""}
+              aria-current={active ? "page" : undefined}
+              disabled={disabled}
+              title={disabled ? "Admin only" : undefined}
+              onClick={() => openQuickPage(title)}
+            >
+              <strong>{title}</strong>
+              <span>{subtitle[title]}</span>
+            </button>
+          );
+        })}
       </nav>
 
       {screen !== "home" ? (
