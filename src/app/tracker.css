@@ -242,3 +242,13 @@
     max-height: none;
   }
 }
+
+@media (max-width: 520px) {
+  .jt-app .jt-phases button,
+  .jt-app .jt-stat { padding: 0.6rem 0.35rem; }
+  .jt-app .jt-phases span {
+    font-size: clamp(0.55rem, 2.6vw, 0.68rem);
+    overflow-wrap: normal;
+    white-space: nowrap;
+  }
+}
