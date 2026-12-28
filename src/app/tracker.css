@@ -201,3 +201,44 @@
   .jt-app .jt-modal-back { align-items: flex-end; padding: 0; }
   .jt-app .jt-modal { border-radius: 18px 18px 0 0; }
 }
+
+.shell.jt-app:has(.jt-tv) {
+  width: 100%;
+  max-width: none;
+}
+.jt-app .jt-tv {
+  min-height: 0;
+  padding: 0.85rem;
+  gap: 0.65rem;
+}
+.jt-app .jt-tv h2 {
+  font-size: clamp(1.8rem, 3.5vw, 3rem);
+}
+.jt-app .jt-tv-content {
+  max-height: calc(100dvh - 19rem);
+  min-height: 12rem;
+  overflow-y: auto;
+}
+@media (min-width: 1000px) {
+  .jt-app .jt-tv-content .jt-list,
+  .jt-app .jt-tv-content .jt-feed {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .jt-app .jt-subnav {
+    gap: 0.25rem;
+    overflow: visible;
+  }
+  .jt-app .jt-subnav button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0.4rem 0.2rem;
+    font-size: 0.75rem;
+    line-height: 1.15;
+  }
+  .jt-app .jt-tv-content {
+    max-height: none;
+  }
+}

@@ -635,12 +635,30 @@ export async function trackerAction(user: SessionUser, body: Row): Promise<Row> 
         await q("update part_picks set serial=$2 where serial=$1", [existing.serial, a.serial]);
       }
       if (!existing) await openRun(q, a);
+      const changes: string[] = [];
+      if (existing) {
+        const fields: (keyof Asset)[] = [
+          "serial", "code", "kind", "size", "condition", "thread", "customer", "jobNumber",
+          "phase", "location", "urgent", "neededDate", "neededLocation",
+          "supplier", "purchaseOrder", "purchaseDate", "purchaseCost",
+        ];
+        for (const f of fields) {
+          if (existing[f] !== a[f]) {
+            // Procurement details are recorded without exposing their values to other staff.
+            if (f === "supplier" || f === "purchaseOrder" || f === "purchaseDate" || f === "purchaseCost") {
+              changes.push(`${f} updated`);
+            } else {
+              changes.push(`${f}: ${String(existing[f] || "—")} → ${String(a[f] || "—")}`);
+            }
+          }
+        }
+      }
       await audit(
         q,
         user,
         existing ? "edit_asset" : "create_asset",
-        existing && existing.serial !== a.serial
-          ? `${existing.serial} → ${a.serial} · ${a.phase} · ${a.location}`
+        existing
+          ? `${a.serial} · ${changes.length ? changes.join("; ") : "No changes"}`
           : `${a.serial} · ${a.phase} · ${a.location}`,
         a.serial,
       );

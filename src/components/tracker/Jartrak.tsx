@@ -420,6 +420,7 @@ function TicketForm({ initial }: { initial?: { asset?: Asset; direction?: "Incom
             <small>If left blank: dirty tools go to DIRTY RACK A; clean tools go to RE-DRESS IN PROGRESS.</small>
           </label>
         ) : <p className="jt-muted jt-top">Outgoing tools will be recorded as IN-FIELD (on job/rent).</p>}
+        {error ? <p className="error" role="alert">{error}</p> : null}
         <div className="jt-row jt-top">
           <button type="button" className="jt-btn primary" onClick={addItem}>{editing === null ? "Add tool to ticket" : "Save tool changes"}</button>
           {draft.serial || editing !== null ? (
@@ -435,7 +436,6 @@ function TicketForm({ initial }: { initial?: { asset?: Asset; direction?: "Incom
         Photo (optional)
         <input key={fileKey} type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/heic,image/avif" onChange={(e) => setPhoto(e.target.files?.[0] || null)} />
       </label>
-      {error ? <p className="error" role="alert">{error}</p> : null}
       <button type="button" className="jt-btn primary" onClick={startReview}>Review ticket</button>
     </section>
   );

@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { ROUTE_LOCATIONS } from "@/lib/types";
 import { describeTool, formatTime, locationLabel, type Asset, type Phase } from "@/lib/tracker";
-import { Empty, LocationSelect, Modal, PhaseSelect, SpecFields, actionLabel, emptySpec, post, useTracker } from "./common";
+import { ApiError, Empty, LocationSelect, Modal, PhaseSelect, SpecFields, actionLabel, api, emptySpec, post, useTracker } from "./common";
+import type { TrackerUser } from "@/lib/tracker";
 
 export function Admin() {
   const { admin, data } = useTracker();
@@ -27,16 +28,19 @@ export function Admin() {
 }
 
 export function Approvals() {
-  const { data, user, admin, staff, act, notify, refresh } = useTracker();
+  const { data, user, admin, staff, act, notify, refresh, withPin, syncUser } = useTracker();
   const pending = data.approvals.filter((a) => a.status === "pending");
   const legacy = data.legacyGuestRequests.filter((a) => a.status === "pending");
 
   async function legacyAction(action: string, id: string) {
     try {
-      await post("/api/shop", { action, id });
+      await withPin((pin) => post("/api/shop", { action, id, pin }));
+      const me = await api<{ user: TrackerUser | null }>("/api/auth");
+      if (me.user) syncUser(me.user);
       await refresh();
       notify("Guest ticket updated.");
     } catch (e) {
+      if (e instanceof ApiError && e.status === 0) return;
       notify(e instanceof Error ? e.message : "Could not update guest ticket.", true);
     }
   }

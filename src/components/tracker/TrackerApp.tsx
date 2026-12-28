@@ -78,6 +78,12 @@ export default function TrackerApp() {
   const [detail, setDetail] = useState<string | null>(null);
   const [ticket, setTicket] = useState<{ asset?: Asset; direction?: "Incoming" | "Outgoing"; key: number } | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!notice || notice.error) return;
+    const id = window.setTimeout(() => setNotice(null), 6000);
+    return () => window.clearTimeout(id);
+  }, [notice]);
   const [online, setOnline] = useState(true);
   const [pinPrompt, setPinPrompt] = useState<{ error: string; busy: boolean } | null>(null);
 
@@ -272,6 +278,7 @@ export default function TrackerApp() {
     if (next === "ADMIN ASSET" && user?.role !== "admin") return;
     setPage(next);
     setDetail(null);
+    setNotice(null);
     window.scrollTo({ top: 0 });
   }
 
@@ -365,7 +372,7 @@ export default function TrackerApp() {
             ) : null}
           </>
         ) : null}
-        {page === "SHOP FLOOR" ? <ShopFloor view={shopView} setView={setShopView} partsSerial={partsSerial} /> : null}
+        {page === "SHOP FLOOR" ? <ShopFloor view={shopView} setView={(v) => { setShopView(v); setNotice(null); }} partsSerial={partsSerial} /> : null}
         {page === "FLOOR QUEUE" ? <FloorQueue /> : null}
         {page === "ADMIN ASSET" && admin ? <Admin /> : null}
 

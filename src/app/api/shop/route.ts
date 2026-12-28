@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { verifyActionPin, withActorCookie } from "@/lib/actionPin";
 import { applyLegacyGuestTicket, TrackerError } from "@/lib/trackerDb";
 import {
   claimGuestRequest,
@@ -49,25 +50,36 @@ type ActionBody = {
 
 export async function POST(request: Request) {
   try {
-    const session = await requireSession();
-    if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+    const original = await requireSession();
+    if (!original) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
 
     const body = (await readLimitedJson(request)) as ActionBody;
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ error: "Bad request" }, { status: 400 });
     }
-    const response = await handleAction(session, body);
-    if (session.role === "admin" || session.role === "guest" || !response.ok) return response;
-    const data = (await response.clone().json()) as { state?: ShopState };
-    if (!data.state) return response;
-    data.state = { ...data.state, audit: [] };
-    if (session.role === "yard") {
-      data.state = { ...data.state, documents: [], guestRequests: [] };
+    if (original.role !== "admin" && original.role !== "tech") {
+      return NextResponse.json({ error: "Staff only" }, { status: 403 });
     }
-    return NextResponse.json(data, {
-      status: response.status,
-      headers: { "cache-control": "private, no-store" },
-    });
+    const verified = await verifyActionPin(original, body.pin);
+    if (verified.error) return verified.error;
+    const session = verified.user;
+    delete body.pin;
+    const response = await handleAction(session, body);
+    const data = (await response.clone().json()) as { state?: ShopState };
+    if (data.state && session.role !== "admin") {
+      data.state = { ...data.state, audit: [] };
+      if (session.role === "yard") {
+        data.state = { ...data.state, documents: [], guestRequests: [] };
+      }
+    }
+    return withActorCookie(
+      NextResponse.json(data, {
+        status: response.status,
+        headers: { "cache-control": "private, no-store" },
+      }),
+      original,
+      session,
+    );
   } catch (error) {
     if (error instanceof BodyTooLargeError) {
       return NextResponse.json({ error: "Request too large" }, { status: 413 });

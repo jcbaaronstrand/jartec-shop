@@ -130,6 +130,11 @@ export function FloorQueue() {
             }}>Show all</button>
           </div>
         </div>
+        <div className="jt-row jt-tv-dots">
+          {SLIDES.map((s, i) => (
+            <button type="button" key={s} className={`jt-btn small ${i === slide ? "primary" : ""}`} aria-pressed={i === slide} onClick={() => setSlide(i)}>{s}</button>
+          ))}
+        </div>
         <div className="jt-tv-content" aria-live="polite">
           {current === "Hot tools" ? hotList : null}
           {current === "Recently processed" ? <AssetList assets={recent} empty="No tools have been processed recently." /> : null}
@@ -141,11 +146,6 @@ export function FloorQueue() {
             </>
           ) : null}
           {current === "Updates" ? updates : null}
-        </div>
-        <div className="jt-row jt-tv-dots">
-          {SLIDES.map((s, i) => (
-            <button type="button" key={s} className={`jt-btn small ${i === slide ? "primary" : ""}`} aria-pressed={i === slide} onClick={() => setSlide(i)}>{s}</button>
-          ))}
         </div>
       </section>
     );
