@@ -252,3 +252,49 @@
     white-space: nowrap;
   }
 }
+
+.jt-app .quick-access.jar-dock {
+  width: min(100%, 920px);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  padding: 0.35rem 0.55rem calc(0.55rem + var(--safe-b));
+  min-height: 5.4rem;
+}
+.jt-app .jar-shape {
+  position: absolute;
+  inset: 0.15rem 0.35rem calc(0.2rem + var(--safe-b));
+  width: auto;
+  height: auto;
+  pointer-events: none;
+}
+.jt-app .jar-shape path {
+  fill: #111;
+  stroke: rgba(244, 234, 28, 0.7);
+  stroke-width: 3;
+}
+.jt-app .jar-shape .jar-thread,
+.jt-app .jar-shape .jar-joint {
+  fill: none;
+  stroke: rgba(244, 234, 28, 0.55);
+  stroke-width: 2;
+}
+.jt-app .jar-dock button {
+  position: relative;
+  z-index: 1;
+  min-height: 4.4rem;
+  border-radius: 8px;
+}
+.jt-app .jar-dock button.on {
+  background: rgba(244, 234, 28, 0.16);
+  border-color: rgba(244, 234, 28, 0.7);
+}
+.jt-app .jar-dock button strong {
+  font-size: clamp(0.58rem, 2.2vw, 0.78rem);
+}
+@media (max-width: 520px) {
+  .jt-app .jar-dock button span { display: none; }
+  .jt-app .jar-dock button strong { font-size: 0.62rem; }
+}
+.jt-app { padding-bottom: calc(6.4rem + var(--safe-b)); }
