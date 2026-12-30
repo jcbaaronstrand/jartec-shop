@@ -379,8 +379,8 @@ export default function TrackerApp() {
         <nav className="quick-access jar-dock" aria-label="Quick access">
           <svg className="jar-end jar-box-end" viewBox="0 0 96 120" preserveAspectRatio="none" aria-hidden="true">
             <path d="M1 2 H96 V118 H1 Z" />
-            <path className="jar-bore" d="M1 24 H42 V96 H1" />
-            <path className="jar-thread" d="M6 34 H36 M6 44 H36 M6 54 H36 M6 64 H36 M6 74 H36 M6 84 H36" />
+            <path className="jar-bore" d="M1 10 H48 V110 H1" />
+            <path className="jar-thread" d="M6 20 H42 M6 32 H42 M6 44 H42 M6 56 H42 M6 68 H42 M6 80 H42 M6 92 H42 M6 104 H42" />
           </svg>
           <div className="jar-body">
           {PAGES.map((p) => {
@@ -401,8 +401,8 @@ export default function TrackerApp() {
             <span className="jar-weep" aria-hidden="true" />
           </div>
           <svg className="jar-end jar-pin-end" viewBox="0 0 120 120" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M1 16 H22 V22 H98 L116 60 L98 98 H22 V104 H1 Z" />
-            <path className="jar-thread" d="M30 28 V92 M40 28 V92 M50 28 V92 M60 28 V92 M70 28 V92 M80 28 V92 M90 28 V92" />
+            <path d="M1 8 H18 V12 H100 L116 60 L100 108 H18 V112 H1 Z" />
+            <path className="jar-thread" d="M28 18 V102 M38 18 V102 M48 18 V102 M58 18 V102 M68 18 V102 M78 18 V102 M88 18 V102" />
           </svg>
         </nav>
 

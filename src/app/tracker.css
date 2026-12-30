@@ -268,7 +268,7 @@
 }
 .jt-app .jar-end { width: 100%; height: 3.6rem; display: block; }
 .jt-app .jar-box-end { height: 4.7rem; }
-.jt-app .jar-pin-end { height: 3.7rem; }
+.jt-app .jar-pin-end { height: 4.15rem; }
 .jt-app .jar-box-end { margin-right: -4px; position: relative; z-index: 1; }
 .jt-app .jar-body { position: relative; z-index: 0; }
 .jt-app .jar-pin-end { margin-left: -3px; }
@@ -318,7 +318,7 @@
   }
   .jt-app .jar-end { height: 2.8rem; }
   .jt-app .jar-box-end { height: 4.7rem; }
-  .jt-app .jar-pin-end { height: 3.5rem; }
+  .jt-app .jar-pin-end { height: 4.05rem; }
   .jt-app .jar-dock button span { display: none; }
   .jt-app .jar-dock button strong { font-size: 0.56rem; line-height: 1.05; }
 }
