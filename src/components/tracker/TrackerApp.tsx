@@ -377,18 +377,12 @@ export default function TrackerApp() {
         {page === "ASSET ADMIN" && admin ? <Admin /> : null}
 
         <nav className="quick-access jar-dock" aria-label="Quick access">
-          <svg className="jar-shape" viewBox="0 0 1000 120" preserveAspectRatio="none" aria-hidden="true">
-            {/* Box / female thread on the left, smaller than the tool body. */}
-            <path d="M18 38 H78 V28 H118 V92 H78 V82 H18 Z" />
-            <path className="jar-box" d="M28 46 H70 V74 H28 Z" />
-            <path className="jar-thread" d="M34 50 H64 M34 56 H64 M34 62 H64 M34 68 H64" />
-            {/* Body sections, threaded together. */}
-            <path d="M118 10 H882 V110 H118 Z" />
-            <circle className="jar-weep" cx="348" cy="96" r="2.4" />
-            {/* Pin / male thread on the right, smaller than the tool body. */}
-            <path d="M882 28 H922 V38 H982 V82 H922 V92 H882 Z" />
-            <path className="jar-thread" d="M930 44 V76 M940 44 V76 M950 44 V76 M960 44 V76 M970 44 V76" />
+          <svg className="jar-end jar-box-end" viewBox="0 0 72 120" aria-hidden="true">
+            <path d="M8 40 H28 V30 H68 V90 H28 V80 H8 Z" />
+            <path className="jar-bore" d="M4 48 H24 V72 H4 Z" />
+            <path className="jar-thread" d="M10 52 H22 M10 58 H22 M10 64 H22" />
           </svg>
+          <div className="jar-body">
           {PAGES.map((p) => {
             const disabled = p === "FIELD OPS" || (p === "ASSET ADMIN" && !admin);
             const subtitle =
@@ -404,6 +398,12 @@ export default function TrackerApp() {
               </button>
             );
           })}
+            <span className="jar-weep" aria-hidden="true" />
+          </div>
+          <svg className="jar-end jar-pin-end" viewBox="0 0 84 120" aria-hidden="true">
+            <path d="M4 30 H28 V40 H76 V80 H28 V90 H4 Z" />
+            <path className="jar-thread" d="M36 46 V74 M46 46 V74 M56 46 V74 M66 46 V74" />
+          </svg>
         </nav>
 
         {detail ? <ToolDetail id={detail} onClose={closeDetail} /> : null}
