@@ -267,7 +267,8 @@
   min-height: 5.6rem;
 }
 .jt-app .jar-end { width: 100%; height: 3.6rem; display: block; }
-.jt-app .jar-box-end { margin-right: -9px; }
+.jt-app .jar-box-end { margin-right: -4px; position: relative; z-index: 1; }
+.jt-app .jar-body { position: relative; z-index: 0; }
 .jt-app .jar-pin-end { margin-left: -3px; }
 .jt-app .jar-end path { fill: #000; stroke: rgba(244, 234, 28, 0.8); stroke-width: 2; }
 .jt-app .jar-end .jar-bore { fill: #050505; stroke: rgba(244, 234, 28, 0.85); }
