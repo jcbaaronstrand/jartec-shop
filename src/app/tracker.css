@@ -267,16 +267,16 @@
   min-height: 5.6rem;
 }
 .jt-app .jar-end { width: 100%; height: 3.6rem; display: block; }
-.jt-app .jar-box-end { margin-right: -6px; }
+.jt-app .jar-box-end { margin-right: -9px; }
 .jt-app .jar-pin-end { margin-left: -3px; }
-.jt-app .jar-end path { fill: #111; stroke: rgba(244, 234, 28, 0.8); stroke-width: 2; }
+.jt-app .jar-end path { fill: #000; stroke: rgba(244, 234, 28, 0.8); stroke-width: 2; }
 .jt-app .jar-end .jar-bore { fill: #050505; stroke: rgba(244, 234, 28, 0.85); }
 .jt-app .jar-end .jar-thread { fill: none; stroke: rgba(244, 234, 28, 0.75); stroke-width: 1.5; }
 .jt-app .jar-body {
   position: relative;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  background: #111;
+  background: #000;
   border: 2px solid rgba(244, 234, 28, 0.85);
   min-height: 4.7rem;
 }
@@ -286,7 +286,7 @@
   border-radius: 0;
   border: 0;
   color: #f4f4f4;
-  background: transparent;
+  background: #000;
 }
 .jt-app .jar-dock button + button {
   border-left: 1px solid rgba(255, 255, 255, 0.08);
