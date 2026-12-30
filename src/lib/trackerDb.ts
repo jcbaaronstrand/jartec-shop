@@ -901,7 +901,7 @@ export async function trackerData(user: SessionUser): Promise<TrackerData> {
   } else {
     const rows = await sql<Row>(
       `select id, at, actor, action, detail, serial from audit_log
-       where action in ('incoming_ticket','outgoing_ticket','move_tool','set_priority','create_asset','edit_asset','delete_asset','save_ticket','move_jars','advance_jars','set_bay','ship_ready','update_jar_status')
+       where action in ('incoming_ticket','outgoing_ticket','move_tool','set_priority','create_asset','edit_asset','delete_asset','save_ticket','move_jars','advance_jars','set_bay','ship_ready','update_jar_status','save_test','attach_pdf')
        order by at desc limit 200`,
     );
     activity = rows.map((r) => ({

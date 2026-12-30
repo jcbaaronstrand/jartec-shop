@@ -254,47 +254,63 @@
 }
 
 .jt-app .quick-access.jar-dock {
-  width: min(100%, 920px);
+  width: min(100%, 980px);
   background: transparent;
   border: 0;
   box-shadow: none;
   backdrop-filter: none;
-  padding: 0.35rem 0.55rem calc(0.55rem + var(--safe-b));
-  min-height: 5.4rem;
+  padding: 0.7rem 2.6rem calc(0.7rem + var(--safe-b));
+  min-height: 6.3rem;
+  align-items: stretch;
 }
 .jt-app .jar-shape {
   position: absolute;
-  inset: 0.15rem 0.35rem calc(0.2rem + var(--safe-b));
-  width: auto;
-  height: auto;
+  inset: 0.15rem 0 calc(0.15rem + var(--safe-b));
+  width: 100%;
+  height: calc(100% - 0.3rem - var(--safe-b));
   pointer-events: none;
 }
 .jt-app .jar-shape path {
   fill: #111;
-  stroke: rgba(244, 234, 28, 0.7);
-  stroke-width: 3;
+  stroke: rgba(244, 234, 28, 0.75);
+  stroke-width: 2.5;
 }
 .jt-app .jar-shape .jar-thread,
 .jt-app .jar-shape .jar-joint {
   fill: none;
-  stroke: rgba(244, 234, 28, 0.55);
-  stroke-width: 2;
+  stroke: rgba(244, 234, 28, 0.6);
+  stroke-width: 1.6;
 }
 .jt-app .jar-dock button {
   position: relative;
   z-index: 1;
-  min-height: 4.4rem;
-  border-radius: 8px;
+  min-height: 4.6rem;
+  border-radius: 10px;
+  color: #f4f4f4;
 }
 .jt-app .jar-dock button.on {
-  background: rgba(244, 234, 28, 0.16);
-  border-color: rgba(244, 234, 28, 0.7);
+  background: rgba(244, 234, 28, 0.18);
+  border-color: rgba(244, 234, 28, 0.85);
+  color: #f4ea1c;
 }
+.jt-app .jar-dock button:disabled { color: #9aa0a6; opacity: 0.7; }
 .jt-app .jar-dock button strong {
-  font-size: clamp(0.58rem, 2.2vw, 0.78rem);
+  font-size: clamp(0.62rem, 1.7vw, 0.8rem);
 }
-@media (max-width: 520px) {
+.jt-app .jt-modal-back { z-index: 70; }
+.jt-app .jt-pin-layer .jt-modal-back { z-index: 80; }
+@media (max-width: 640px) {
+  .jt-app .quick-access.jar-dock {
+    padding-left: 1.7rem;
+    padding-right: 1.7rem;
+    min-height: 5.6rem;
+  }
+  .jt-app .jar-dock button { min-height: 4rem; padding: 0.25rem 0.1rem; }
   .jt-app .jar-dock button span { display: none; }
-  .jt-app .jar-dock button strong { font-size: 0.62rem; }
+  .jt-app .jar-dock button strong {
+    font-size: 0.58rem;
+    line-height: 1.05;
+    overflow-wrap: normal;
+  }
 }
-.jt-app { padding-bottom: calc(6.4rem + var(--safe-b)); }
+.jt-app { padding-bottom: calc(7rem + var(--safe-b)); }

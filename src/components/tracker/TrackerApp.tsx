@@ -378,9 +378,8 @@ export default function TrackerApp() {
 
         <nav className="quick-access jar-dock" aria-label="Quick access">
           <svg className="jar-shape" viewBox="0 0 1000 120" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M18 46 H70 L92 22 H150 V16 H196 V22 H250 L278 8 H722 L750 22 H804 V16 H850 V22 H908 L930 46 H982 V74 H930 L908 98 H850 V104 H804 V98 H750 L722 112 H278 L250 98 H196 V104 H150 V98 H92 L70 74 H18 Z" />
-            <path className="jar-thread" d="M28 52 H62 M28 60 H62 M28 68 H62 M938 52 H972 M938 60 H972 M938 68 H972" />
-            <path className="jar-joint" d="M196 24 V96 M804 24 V96 M392 12 V108 M608 12 V108" />
+            <path d="M8 50 H46 L62 28 H118 V22 H156 V28 H196 L214 10 H786 L804 28 H844 V22 H882 V28 H938 L954 50 H992 V70 H954 L938 92 H882 V98 H844 V92 H804 L786 110 H214 L196 92 H156 V98 H118 V92 H62 L46 70 H8 Z" />
+            <path className="jar-thread" d="M16 56 H40 M16 60 H40 M16 64 H40 M960 56 H984 M960 60 H984 M960 64 H984" />
           </svg>
           {PAGES.map((p) => {
             const disabled = p === "FIELD OPS" || (p === "ADMIN ASSET" && !admin);

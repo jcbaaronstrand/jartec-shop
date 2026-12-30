@@ -13,7 +13,7 @@ export function ToolDetail({ id, onClose }: { id: string; onClose: () => void })
   if (!a) {
     return <Modal title="Tool" onClose={onClose}><Empty>This tool is no longer in inventory.</Empty></Modal>;
   }
-  return <Detail key={`${a.id}-${a.updatedAt}`} a={a} onClose={onClose} staff={staff} act={act} startTicket={startTicket} openParts={openParts} />;
+  return <Detail key={a.id} a={a} onClose={onClose} staff={staff} act={act} startTicket={startTicket} openParts={openParts} />;
 }
 
 function Detail({ a, onClose, staff, act, startTicket, openParts }: {
@@ -245,6 +245,7 @@ function ToolForms({ a }: { a: Asset }) {
               method: "POST",
               body: JSON.stringify({ action: "sync", pin: pin || "" }),
             }))}>Pull PDFs from ShareFile</button>
+          {error ? <p className="error" role="alert">{error}</p> : null}
         </div>
         <label>Upload NOV tester PDF
           <input type="file" accept="application/pdf" disabled={busy} onChange={(e) => {
