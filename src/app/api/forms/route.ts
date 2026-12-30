@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readLimitedJson } from "@/lib/requestLimits";
 import { getSession } from "@/lib/auth";
 import { FORM_LABELS, defaultFormFields, isFormKind } from "@/lib/forms";
 import { generateFormPdf } from "@/lib/pdfForms";
@@ -7,7 +8,7 @@ import {
   ensureOpenRun,
   findJarById,
   findJarBySerial,
-  getShopState,
+  stateFor,
   saveRunDocument,
   writeAudit,
 } from "@/lib/shop";
@@ -17,6 +18,9 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  if (session.role !== "admin" && session.role !== "tech") {
+    return NextResponse.json({ error: "Staff only" }, { status: 403 });
+  }
   return NextResponse.json({
     forms: Object.entries(FORM_LABELS).map(([kind, label]) => ({
       kind,
@@ -35,7 +39,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Staff only" }, { status: 403 });
     }
 
-    const body = (await request.json()) as {
+    const body = (await readLimitedJson(request)) as {
       jarId?: string;
       serial?: string;
       formKind?: string;
@@ -115,7 +119,7 @@ export async function POST(request: Request) {
       sharefileUrl,
       sharefileNote,
       downloadPath: `/api/forms/${docId}`,
-      state: await getShopState(),
+      state: await stateFor(session.role),
     });
   } catch (error) {
     console.error(error);

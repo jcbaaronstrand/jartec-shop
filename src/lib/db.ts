@@ -35,3 +35,43 @@ async function startLocal(): Promise<PGlite> {
   }
   return db;
 }
+
+export type Query = <T = Record<string, unknown>>(
+  text: string,
+  params?: unknown[],
+) => Promise<T[]>;
+
+/** Run a transaction while holding a transaction-scoped advisory lock. */
+export async function lockedTransaction<T>(
+  lock: number,
+  fn: (query: Query) => Promise<T>,
+): Promise<T> {
+  if (databaseUrl !== "") {
+    pool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      await client.query("select pg_advisory_xact_lock($1)", [lock]);
+      const result = await fn(async <R,>(text: string, params: unknown[] = []) =>
+        (await client.query(text, params)).rows as R[],
+      );
+      await client.query("commit");
+      return result;
+    } catch (error) {
+      await client.query("rollback").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+  local ??= startLocal().catch((error: unknown) => {
+    local = undefined;
+    throw error;
+  });
+  const db = await local;
+  return db.transaction(async (tx) =>
+    fn(async <R,>(text: string, params: unknown[] = []) =>
+      (await tx.query<R>(text, params)).rows,
+    ),
+  );
+}

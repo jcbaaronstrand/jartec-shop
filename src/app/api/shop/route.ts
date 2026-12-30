@@ -1,5 +1,18 @@
 import { NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import { getSession } from "@/lib/auth";
+import {
+  claimGuestRequest,
+  createGuestRequest,
+  finishGuestRequest,
+  GuestRequestLimitError,
+  guestShopState,
+  rejectGuestRequest,
+} from "@/lib/guestTickets";
+import { consumeLimit } from "@/lib/lockout";
+import { photoOwner } from "@/lib/photos";
+import { BodyTooLargeError, readLimitedJson } from "@/lib/requestLimits";
+import type { SessionUser } from "@/lib/users";
 import {
   bulkUpdateJars,
   clearHandoff,
@@ -9,6 +22,7 @@ import {
   deleteGroup,
   deleteJar,
   ensureOpenRun,
+  ensureSeeded,
   findJarBySerial,
   getShopState,
   insertTicket,
@@ -27,6 +41,7 @@ import {
   normalizeStatus,
   type HomeTab,
   type Jar,
+  type ShopState,
   type Ticket,
   type TicketToolInput,
 } from "@/lib/types";
@@ -101,7 +116,15 @@ export async function GET() {
   try {
     const session = await requireSession();
     if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
-    const state = await getShopState();
+    let state: ShopState;
+    if (session.role === "guest") {
+      await ensureSeeded();
+      state = await guestShopState(session);
+    } else {
+      state = await getShopState();
+      if (session.role !== "admin") state = { ...state, audit: [] };
+      if (session.role === "yard") state = { ...state, documents: [], guestRequests: [] };
+    }
     return NextResponse.json(state, {
       headers: { "cache-control": "private, no-store" },
     });
@@ -121,7 +144,36 @@ export async function POST(request: Request) {
     const session = await requireSession();
     if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
 
-    const body = (await request.json()) as ActionBody;
+    const body = (await readLimitedJson(request)) as ActionBody;
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Bad request" }, { status: 400 });
+    }
+    const response = await handleAction(session, body);
+    if (session.role === "admin" || session.role === "guest" || !response.ok) return response;
+    const data = (await response.clone().json()) as { state?: ShopState };
+    if (!data.state) return response;
+    data.state = { ...data.state, audit: [] };
+    if (session.role === "yard") {
+      data.state = { ...data.state, documents: [], guestRequests: [] };
+    }
+    return NextResponse.json(data, {
+      status: response.status,
+      headers: { "cache-control": "private, no-store" },
+    });
+  } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      return NextResponse.json({ error: "Request too large" }, { status: 413 });
+    }
+    if (error instanceof SyntaxError) {
+      return NextResponse.json({ error: "Bad request" }, { status: 400 });
+    }
+    console.error(error);
+    return NextResponse.json({ error: "Shop action failed" }, { status: 500 });
+  }
+}
+
+async function handleAction(session: SessionUser, body: ActionBody): Promise<Response> {
+  try {
     const action = body.action;
 
     if (session.role === "guest" && action !== "save_ticket") {
@@ -129,6 +181,39 @@ export async function POST(request: Request) {
         { error: "Guest can only create tickets (view + ticket)" },
         { status: 403 },
       );
+    }
+
+    if (session.role === "yard" && action !== "save_ticket") {
+      return NextResponse.json(
+        { error: "Yard can only create Logistics tickets" },
+        { status: 403 },
+      );
+    }
+
+    if (action === "approve_guest_ticket" || action === "reject_guest_ticket") {
+      if (session.role !== "admin" && session.role !== "tech") {
+        return NextResponse.json({ error: "Staff only" }, { status: 403 });
+      }
+      const id = String(body.id || "");
+      if (action === "reject_guest_ticket") {
+        if (!(await rejectGuestRequest(id, session.name))) {
+          return NextResponse.json({ error: "Guest ticket is no longer pending" }, { status: 409 });
+        }
+        await writeAudit(session.name, "reject_guest_ticket", id);
+        return NextResponse.json({ ok: true, state: await getShopState() });
+      }
+      const payload = await claimGuestRequest(id);
+      if (!payload) {
+        return NextResponse.json({ error: "Guest ticket is no longer pending" }, { status: 409 });
+      }
+      const result = await handleAction(session, { ...payload, action: "save_ticket" });
+      if (!result.ok) {
+        await finishGuestRequest(id, "pending", "");
+        return result;
+      }
+      await finishGuestRequest(id, "approved", session.name);
+      await writeAudit(session.name, "approve_guest_ticket", id);
+      return NextResponse.json({ ok: true, state: await getShopState() });
     }
 
     if (action === "create_asset") {
@@ -176,6 +261,17 @@ export async function POST(request: Request) {
       if (tools.length === 0) {
         return NextResponse.json({ error: "Add at least one A#" }, { status: 400 });
       }
+      if (
+        tools.length > 100 ||
+        tools.some((t) => t.serial.length > 100) ||
+        routeLocation.length > 200 ||
+        bay.length > 200 ||
+        customer.length > 300 ||
+        jobNumber.length > 200 ||
+        notes.length > 5000
+      ) {
+        return NextResponse.json({ error: "Ticket is too large" }, { status: 400 });
+      }
       if (!routeLocation) {
         return NextResponse.json(
           {
@@ -204,6 +300,85 @@ export async function POST(request: Request) {
       const tickets: Ticket[] = [];
       const routeNote =
         direction === "Incoming" ? `From: ${routeLocation}` : `To: ${routeLocation}`;
+
+      if (session.role === "guest") {
+        if (photoId) {
+          const owner = await photoOwner(photoId);
+          if (!owner || owner.uploader_role !== "guest" || owner.uploader_id !== session.id) {
+            return NextResponse.json({ error: "Photo not found" }, { status: 400 });
+          }
+        }
+        const limit = await consumeLimit("guest-tickets", 100, 60);
+        const ownLimit = await consumeLimit(`guest-tickets:${session.id}`, 20, 60);
+        if (!limit.allowed || !ownLimit.allowed) {
+          return NextResponse.json(
+            { error: "Too many guest tickets. Try again later." },
+            { status: 429 },
+          );
+        }
+        const id = `gr_${randomUUID()}`;
+        const requested: Ticket[] = tools.map((tool) => ({
+          id: `tk_${randomUUID()}`,
+          serial: tool.serial,
+          direction,
+          condition,
+          location: routeLocation,
+          notes: [
+            routeNote,
+            `${tool.jarType || "Drilling"}/${tool.mechanism || "Hydraulic"}`,
+            jobNumber ? `Job: ${jobNumber}` : "",
+            returnExpected ? `Return expected: ${returnExpected}` : "",
+            bay ? `Bay: ${bay}` : "",
+            notes,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          createdAt: today(),
+          createdBy: "Guest",
+          jarId: "",
+          photoId,
+          jobNumber,
+          returnExpected,
+        }));
+        try {
+          await createGuestRequest(
+            id,
+            session.id,
+            {
+              action: "save_ticket",
+              tools,
+              direction,
+              condition,
+              location: routeLocation,
+              bay,
+              notes,
+              jobNumber,
+              customer,
+              returnExpected,
+              photoId,
+            },
+            requested,
+          );
+        } catch (error) {
+          if (error instanceof GuestRequestLimitError) {
+            return NextResponse.json({ error: error.message }, { status: 429 });
+          }
+          throw error;
+        }
+        await writeAudit(
+          "Guest",
+          "request_ticket",
+          `${direction} ${condition} → ${routeLocation}: ${tools.map((t) => t.serial).join(", ")}`,
+        );
+        return NextResponse.json({
+          ok: true,
+          pending: true,
+          tickets: requested,
+          ticket: requested[0],
+          blocked: [],
+          state: await guestShopState(session),
+        });
+      }
 
       for (const tool of tools) {
         const existing = await findJarBySerial(tool.serial);
