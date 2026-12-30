@@ -377,10 +377,10 @@ export default function TrackerApp() {
         {page === "ASSET ADMIN" && admin ? <Admin /> : null}
 
         <nav className="quick-access jar-dock" aria-label="Quick access">
-          <svg className="jar-end jar-box-end" viewBox="0 0 72 120" aria-hidden="true">
-            <path d="M8 40 H28 V30 H68 V90 H28 V80 H8 Z" />
-            <path className="jar-bore" d="M4 48 H24 V72 H4 Z" />
-            <path className="jar-thread" d="M10 52 H22 M10 58 H22 M10 64 H22" />
+          <svg className="jar-end jar-box-end" viewBox="0 0 96 120" aria-hidden="true">
+            <path d="M18 34 H40 V24 H92 V96 H40 V86 H18 Z" />
+            <path className="jar-bore" d="M6 42 H36 V78 H6 Z" />
+            <path className="jar-thread" d="M10 48 H32 M10 54 H32 M10 60 H32 M10 66 H32 M10 72 H32" />
           </svg>
           <div className="jar-body">
           {PAGES.map((p) => {

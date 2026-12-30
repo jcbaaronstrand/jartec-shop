@@ -256,7 +256,7 @@
 .jt-app .quick-access.jar-dock {
   width: min(100%, 980px);
   display: grid;
-  grid-template-columns: 2.4rem minmax(0, 1fr) 2.8rem;
+  grid-template-columns: 3.4rem minmax(0, 1fr) 3rem;
   align-items: center;
   gap: 0;
   background: transparent;
@@ -275,8 +275,7 @@
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   background: #111;
-  border-top: 2px solid rgba(244, 234, 28, 0.85);
-  border-bottom: 2px solid rgba(244, 234, 28, 0.85);
+  border: 2px solid rgba(244, 234, 28, 0.85);
   min-height: 4.7rem;
 }
 .jt-app .jar-dock button {
@@ -295,17 +294,18 @@
   position: absolute;
   left: 28%;
   bottom: 0.35rem;
-  width: 0.28rem;
-  height: 0.28rem;
+  width: 0.22rem;
+  height: 0.22rem;
   border-radius: 50%;
-  background: #f4ea1c;
+  background: #050505;
+  box-shadow: 0 0 0 1px rgba(244, 234, 28, 0.8);
   pointer-events: none;
 }
 .jt-app .jt-modal-back { z-index: 70; }
 .jt-app .jt-pin-layer .jt-modal-back { z-index: 80; }
 @media (max-width: 640px) {
   .jt-app .quick-access.jar-dock {
-    grid-template-columns: 1.7rem minmax(0, 1fr) 2rem;
+    grid-template-columns: 2.3rem minmax(0, 1fr) 2.1rem;
     min-height: 5.1rem;
   }
   .jt-app .jar-end { height: 2.8rem; }
