@@ -6,7 +6,8 @@ import { NextResponse } from "next/server";
 import { BodyTooLargeError, readLimitedForm } from "@/lib/requestLimits";
 import { getSession } from "@/lib/auth";
 import { verifyActionPin, withActorCookie } from "@/lib/actionPin";
-import { FORM_LABELS, defaultFormFields } from "@/lib/forms";
+import { defaultFormFields } from "@/lib/forms";
+import { docFileName, FORM_SUFFIX } from "@/lib/docNames";
 import { novResultToFormFields, parseNovPdfText } from "@/lib/novParse";
 import { generateFormPdf } from "@/lib/pdfForms";
 import { shareFileStatus, uploadPdfToShareFile } from "@/lib/sharefile";
@@ -132,7 +133,7 @@ export async function POST(request: Request) {
     let sharefileId = "";
     let sharefileNote = "";
     const up = await uploadPdfToShareFile({
-      filename: `${jar.serial}_${parsed.kind}_yellowjacket.pdf`,
+      filename: `${docFileName(jar.serial, new Date(), FORM_SUFFIX[parsed.kind])}.pdf`,
       bytes: pdf,
     });
     if (up.ok) {
@@ -148,7 +149,7 @@ export async function POST(request: Request) {
       jarId: jar.id,
       serial: jar.serial,
       formKind: parsed.kind,
-      title: `${FORM_LABELS[parsed.kind]} · Yellowjacket`,
+      title: docFileName(jar.serial, new Date(), FORM_SUFFIX[parsed.kind]),
       formData: { ...fields, source: "nov_lm2_ingest", sourceFile: file.name },
       pdfBytes: pdf,
       createdBy: session.name,

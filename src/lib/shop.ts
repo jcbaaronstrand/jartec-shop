@@ -122,6 +122,8 @@ async function ensureSchema() {
     )
   `);
   await sql(`create index if not exists audit_log_at_idx on audit_log (at desc)`);
+  await sql(`alter table audit_log add column if not exists serial text not null default ''`);
+  await sql(`alter table audit_log add column if not exists actor_role text not null default ''`);
   await sql(`
     create table if not exists tool_runs (
       id text primary key,
@@ -164,11 +166,11 @@ async function ensureSchema() {
   await sql(`update jars set location = $1 where location is distinct from $1`, [HOME_SHOP]);
 }
 
-export async function writeAudit(actor: string, action: string, detail = "") {
+export async function writeAudit(actor: string, action: string, detail = "", serial = "") {
   await ensureSchema();
   await sql(
-    `insert into audit_log (id, actor, action, detail) values ($1,$2,$3,$4)`,
-    [uid("aud"), actor, action, detail],
+    `insert into audit_log (id, actor, action, detail, serial) values ($1,$2,$3,$4,$5)`,
+    [uid("aud"), actor, action, detail, serial],
   );
 }
 

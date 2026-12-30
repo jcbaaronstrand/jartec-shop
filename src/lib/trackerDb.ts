@@ -28,6 +28,9 @@ import {
   type ToolSpec,
   type TrackerData,
   type TrackerTicket,
+  EMPTY_TEST,
+  isNitrogenAccelerator,
+  type TestRecord,
 } from "./tracker";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -134,6 +137,7 @@ function mapAsset(r: Row): Asset {
     purchaseOrder: t.purchaseOrder || "",
     purchaseDate: t.purchaseDate || "",
     purchaseCost: t.purchaseCost || "",
+    test: { ...EMPTY_TEST, ...(t.test && typeof t.test === "object" ? t.test : {}) },
   };
 }
 
@@ -164,6 +168,7 @@ async function saveAsset(q: Query, a: Asset, user: SessionUser) {
     purchaseOrder: a.purchaseOrder,
     purchaseDate: a.purchaseDate,
     purchaseCost: a.purchaseCost,
+    test: a.test || { ...EMPTY_TEST },
   };
   await q(
     `insert into jars
@@ -221,6 +226,7 @@ function newAsset(spec: ToolSpec): Asset {
     purchaseOrder: "",
     purchaseDate: "",
     purchaseCost: "",
+    test: { ...EMPTY_TEST },
   };
 }
 
@@ -599,6 +605,40 @@ export async function trackerAction(user: SessionUser, body: Row): Promise<Row> 
       await saveAsset(q, a, user);
       await audit(q, user, "move_tool", `${a.serial}: ${changes.join("; ")}`, a.serial);
       return { message: `${a.serial} updated.` };
+    }
+
+
+    if (action === "save_test") {
+      requireStaff(user);
+      const a = await getAsset(q, body.id);
+      if (a.location === "IN-FIELD") fail("This tool is in the field. Create an incoming ticket before recording test results.");
+      const raw = obj(body.test);
+      const test: TestRecord = {
+        issues: text(raw.issues, 2000),
+        viscosity: text(raw.viscosity, 500),
+        results: text(raw.results, 2000),
+        nitrogenResult: text(raw.nitrogenResult, 200),
+        nitrogenUsed: text(raw.nitrogenUsed, 100),
+        recordedBy: user.name,
+        recordedAt: new Date().toISOString(),
+      };
+      if (!test.issues && !test.viscosity && !test.results && !test.nitrogenResult && !test.nitrogenUsed) {
+        fail("Enter a test result, redress issue, or viscosity note.");
+      }
+      if (test.nitrogenUsed && (!Number.isFinite(Number(test.nitrogenUsed)) || Number(test.nitrogenUsed) < 0)) {
+        fail("Enter the estimated nitrogen used as a number.");
+      }
+      if (!isNitrogenAccelerator(a.code)) {
+        test.nitrogenResult = "";
+        test.nitrogenUsed = "";
+      }
+      a.test = test;
+      await saveAsset(q, a, user);
+      const nitrogen = isNitrogenAccelerator(a.code)
+        ? ` · nitrogen ${test.nitrogenResult || "—"} · estimated use ${test.nitrogenUsed || "—"}`
+        : "";
+      await audit(q, user, "save_test", `${a.serial}: test results recorded${nitrogen}`, a.serial);
+      return { message: `${a.serial} test results saved.` };
     }
 
     if (action === "priority") {
