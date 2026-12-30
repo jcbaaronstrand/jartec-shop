@@ -40,6 +40,8 @@ const MB = 1_000_000;
 
 export async function storePhoto(session: SessionUser, contentType: string, bytes: Buffer) {
   await ensureSecuritySchema();
+  const { ensureTrackerSchema } = await import("./trackerDb");
+  await ensureTrackerSchema();
   return lockedTransaction(7272743, async (q) => {
     // Remove uploads that were never attached to a ticket.
     await q(
@@ -50,6 +52,11 @@ export async function storePhoto(session: SessionUser, contentType: string, byte
            select 1 from guest_ticket_requests g
            where g.status in ('pending', 'approving')
              and g.payload ->> 'photoId' = p.id
+         )
+         and not exists (
+           select 1 from tracker_approvals ta
+           where ta.status = 'pending'
+             and ta.payload -> 'meta' ->> 'photoId' = p.id
          )`,
     );
 

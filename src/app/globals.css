@@ -851,7 +851,7 @@ label textarea:focus,
   z-index: 30;
   width: min(100%, 720px);
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.16rem;
   padding: 0.45rem 0.3rem calc(0.45rem + var(--safe-b));
   background: color-mix(in srgb, var(--dock) 94%, #000);
@@ -877,10 +877,13 @@ label textarea:focus,
 }
 
 .quick-access button strong {
-  font-size: 0.66rem;
+  max-width: 100%;
+  font-size: clamp(0.56rem, 2.5vw, 0.78rem);
   font-weight: 800;
   line-height: 1.1;
   color: inherit;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .quick-access button span {

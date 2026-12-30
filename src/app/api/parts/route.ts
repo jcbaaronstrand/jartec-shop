@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import type { SessionUser } from "@/lib/users";
+import { verifyActionPin, withActorCookie } from "@/lib/actionPin";
 import {
   listParts,
   listRecentPicks,
@@ -26,14 +28,22 @@ export async function GET(req: Request) {
   return NextResponse.json({ parts, picks });
 }
 
-export async function POST(req: Request) {
-  const session = await getSession();
+async function handlePost(req: Request, actorOut: { actor?: SessionUser }) {
+  let session = await getSession();
   if (!session) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   if (session.role !== "admin" && session.role !== "tech") {
     return NextResponse.json({ error: "Staff only" }, { status: 403 });
   }
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const verified = await verifyActionPin(session, body.pin);
+  if (verified.error) return verified.error;
+  session = verified.user;
+  actorOut.actor = session;
+  if (session.role !== "admin" && session.role !== "tech") {
+    return NextResponse.json({ error: "Staff only" }, { status: 403 });
+  }
+
   const action = String(body.action || "");
   const partId = String(body.partId || "").trim();
   const qty = Number(body.qty);
@@ -106,4 +116,17 @@ export async function POST(req: Request) {
     const message = error instanceof Error ? error.message : "Parts request failed";
     return NextResponse.json({ error: message }, { status: 400 });
   }
+}
+
+export async function POST(req: Request) {
+  const original = await getSession();
+  const out: { actor?: SessionUser } = {};
+  const response = await handlePost(req, out);
+  if (!original || !out.actor) return response;
+  const data = await response.json();
+  return withActorCookie(
+    NextResponse.json({ ...data, user: out.actor }, { status: response.status }),
+    original,
+    out.actor,
+  );
 }
