@@ -259,7 +259,7 @@
   border: 0;
   box-shadow: none;
   backdrop-filter: none;
-  padding: 0.7rem 2.6rem calc(0.7rem + var(--safe-b));
+  padding: 0.55rem 4.4rem calc(0.55rem + var(--safe-b));
   min-height: 6.3rem;
   align-items: stretch;
 }
@@ -275,6 +275,14 @@
   stroke: rgba(244, 234, 28, 0.75);
   stroke-width: 2.5;
 }
+.jt-app .jar-shape .jar-box {
+  fill: #050505;
+  stroke: rgba(244, 234, 28, 0.55);
+}
+.jt-app .jar-shape .jar-weep {
+  fill: #f4ea1c;
+  stroke: none;
+}
 .jt-app .jar-shape .jar-thread,
 .jt-app .jar-shape .jar-joint {
   fill: none;
@@ -285,8 +293,12 @@
   position: relative;
   z-index: 1;
   min-height: 4.6rem;
-  border-radius: 10px;
+  border-radius: 0;
   color: #f4f4f4;
+}
+.jt-app .jar-dock button + button {
+  border-left: 1px solid rgba(244, 234, 28, 0.7);
+  box-shadow: -2px 0 0 rgba(244, 234, 28, 0.18);
 }
 .jt-app .jar-dock button.on {
   background: transparent;
@@ -301,8 +313,8 @@
 .jt-app .jt-pin-layer .jt-modal-back { z-index: 80; }
 @media (max-width: 640px) {
   .jt-app .quick-access.jar-dock {
-    padding-left: 1.7rem;
-    padding-right: 1.7rem;
+    padding-left: 2.5rem;
+    padding-right: 2.7rem;
     min-height: 5.6rem;
   }
   .jt-app .jar-dock button { min-height: 4rem; padding: 0.25rem 0.1rem; }

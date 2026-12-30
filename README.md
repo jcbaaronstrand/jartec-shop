@@ -8,7 +8,7 @@ Quick access pages, from left to right:
 - **SHOP FLOOR** — WHITEBOARD, YARDVIEW, and Parts / Seals.
 - **FLOOR QUEUE** — summary and rotating TV display; the starting page for guests.
 - **FIELD OPS** — planned future feature, unavailable in this prototype.
-- **ADMIN ASSET** — ASSETRAK and the audit log, for admins only.
+- **ASSET ADMIN** — TRAK and the audit log, for admins only.
 
 ## Local
 

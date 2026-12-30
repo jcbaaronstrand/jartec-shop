@@ -10,7 +10,7 @@ import { FloorQueue } from "./FloorQueue";
 import { Admin, Approvals } from "./Admin";
 import { ToolDetail } from "./ToolDetail";
 
-const PAGES = ["JARTRAK", "SHOP FLOOR", "FLOOR QUEUE", "FIELD OPS", "ADMIN ASSET"] as const;
+const PAGES = ["JARTRAK", "SHOP FLOOR", "FLOOR QUEUE", "FIELD OPS", "ASSET ADMIN"] as const;
 type Page = (typeof PAGES)[number];
 
 const EMPTY: TrackerData = {
@@ -249,7 +249,7 @@ export default function TrackerApp() {
       if (userRef.current && r.user.id !== userRef.current.id) {
         generation.current++;
         setCurrentUser(r.user);
-        if (r.user.role !== "admin") setPage((p) => (p === "ADMIN ASSET" ? "SHOP FLOOR" : p));
+        if (r.user.role !== "admin") setPage((p) => (p === "ASSET ADMIN" ? "SHOP FLOOR" : p));
       }
       setData(r.data);
       setOnline(true);
@@ -275,7 +275,7 @@ export default function TrackerApp() {
 
   function navigate(next: Page) {
     if (next === "FIELD OPS") return;
-    if (next === "ADMIN ASSET" && user?.role !== "admin") return;
+    if (next === "ASSET ADMIN" && user?.role !== "admin") return;
     setPage(next);
     setDetail(null);
     setNotice(null);
@@ -313,7 +313,7 @@ export default function TrackerApp() {
         if (userRef.current && next.id !== userRef.current.id) {
           generation.current++;
           setCurrentUser(next);
-          if (next.role !== "admin") setPage((p) => (p === "ADMIN ASSET" ? "SHOP FLOOR" : p));
+          if (next.role !== "admin") setPage((p) => (p === "ASSET ADMIN" ? "SHOP FLOOR" : p));
           void refresh();
         }
       },
@@ -374,18 +374,26 @@ export default function TrackerApp() {
         ) : null}
         {page === "SHOP FLOOR" ? <ShopFloor view={shopView} setView={(v) => { setShopView(v); setNotice(null); }} partsSerial={partsSerial} /> : null}
         {page === "FLOOR QUEUE" ? <FloorQueue /> : null}
-        {page === "ADMIN ASSET" && admin ? <Admin /> : null}
+        {page === "ASSET ADMIN" && admin ? <Admin /> : null}
 
         <nav className="quick-access jar-dock" aria-label="Quick access">
           <svg className="jar-shape" viewBox="0 0 1000 120" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M8 50 H46 L62 28 H118 V22 H156 V28 H196 L214 10 H786 L804 28 H844 V22 H882 V28 H938 L954 50 H992 V70 H954 L938 92 H882 V98 H844 V92 H804 L786 110 H214 L196 92 H156 V98 H118 V92 H62 L46 70 H8 Z" />
-            <path className="jar-thread" d="M16 56 H40 M16 60 H40 M16 64 H40 M960 56 H984 M960 60 H984 M960 64 H984" />
+            {/* Box / female thread on the left, smaller than the tool body. */}
+            <path d="M18 38 H78 V28 H118 V92 H78 V82 H18 Z" />
+            <path className="jar-box" d="M28 46 H70 V74 H28 Z" />
+            <path className="jar-thread" d="M34 50 H64 M34 56 H64 M34 62 H64 M34 68 H64" />
+            {/* Body sections, threaded together. */}
+            <path d="M118 10 H882 V110 H118 Z" />
+            <circle className="jar-weep" cx="348" cy="96" r="2.4" />
+            {/* Pin / male thread on the right, smaller than the tool body. */}
+            <path d="M882 28 H922 V38 H982 V82 H922 V92 H882 Z" />
+            <path className="jar-thread" d="M930 44 V76 M940 44 V76 M950 44 V76 M960 44 V76 M970 44 V76" />
           </svg>
           {PAGES.map((p) => {
-            const disabled = p === "FIELD OPS" || (p === "ADMIN ASSET" && !admin);
+            const disabled = p === "FIELD OPS" || (p === "ASSET ADMIN" && !admin);
             const subtitle =
               p === "FIELD OPS" ? "Coming later" :
-              p === "ADMIN ASSET" ? (admin ? "Admin" : "Admin only") :
+              p === "ASSET ADMIN" ? (admin ? "Admin" : "Admin only") :
               p === "JARTRAK" ? "Tools & tickets" :
               p === "SHOP FLOOR" ? "Work" : "Overview";
             return (

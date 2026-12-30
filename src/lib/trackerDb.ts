@@ -241,7 +241,7 @@ function specFrom(raw: unknown, assets: Asset[]): { spec: ToolSpec; existing?: A
   if (existing) {
     if (parsed?.code && parsed.code !== code) fail(`${input}: the abbreviation does not match the asset number.`);
     if (existing.code && code !== existing.code) {
-      fail(`${existing.serial} is registered as ${existing.code}. An admin can change its tool type in ASSETRAK.`);
+      fail(`${existing.serial} is registered as ${existing.code}. An admin can change its tool type in TRAK.`);
     }
     // Keep existing identifiers so historical runs, documents, and parts remain linked.
     serial = existing.serial;
@@ -961,7 +961,7 @@ export async function applyLegacyGuestTicket(user: SessionUser, payload: Row): P
       if (!existing) {
         // Legacy guest tickets did not collect the new tool specifications.
         // Keep unknown tools pending until an admin registers them.
-        fail(`${serial} is not registered. Add it in ASSETRAK before approving this earlier guest ticket.`, 409);
+        fail(`${serial} is not registered. Add it in TRAK before approving this earlier guest ticket.`, 409);
       }
       const item: TicketItem = {
         spec: {

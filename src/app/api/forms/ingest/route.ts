@@ -96,7 +96,7 @@ export async function POST(request: Request) {
     }
     if (!jar && parsed.toolSerial) {
       return NextResponse.json(
-        { error: "This tool is not registered. An admin must add it in ASSETRAK before uploading its report." },
+        { error: "This tool is not registered. An admin must add it in TRAK before uploading its report." },
         { status: 409 },
       );
     }
