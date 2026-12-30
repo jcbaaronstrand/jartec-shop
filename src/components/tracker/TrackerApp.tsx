@@ -400,9 +400,9 @@ export default function TrackerApp() {
           })}
             <span className="jar-weep" aria-hidden="true" />
           </div>
-          <svg className="jar-end jar-pin-end" viewBox="0 0 110 120" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M2 28 H24 V36 H72 L104 60 L72 84 H24 V92 H2 Z" />
-            <path className="jar-thread" d="M32 42 V78 M42 42 V78 M52 42 V78 M62 42 V78" />
+          <svg className="jar-end jar-pin-end" viewBox="0 0 120 120" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M1 16 H22 V22 H98 L116 60 L98 98 H22 V104 H1 Z" />
+            <path className="jar-thread" d="M30 28 V92 M40 28 V92 M50 28 V92 M60 28 V92 M70 28 V92 M80 28 V92 M90 28 V92" />
           </svg>
         </nav>
 
