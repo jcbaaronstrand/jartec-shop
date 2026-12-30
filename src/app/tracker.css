@@ -266,9 +266,11 @@
   padding: 0.35rem 0.4rem calc(0.4rem + var(--safe-b));
   min-height: 5.6rem;
 }
-.jt-app .jar-end { width: 100%; height: 3.4rem; display: block; }
+.jt-app .jar-end { width: 100%; height: 3.6rem; display: block; }
+.jt-app .jar-box-end { margin-right: -3px; }
+.jt-app .jar-pin-end { margin-left: -3px; }
 .jt-app .jar-end path { fill: #111; stroke: rgba(244, 234, 28, 0.8); stroke-width: 2; }
-.jt-app .jar-end .jar-bore { fill: #050505; }
+.jt-app .jar-end .jar-bore { fill: #050505; stroke: rgba(244, 234, 28, 0.85); }
 .jt-app .jar-end .jar-thread { fill: none; stroke: rgba(244, 234, 28, 0.75); stroke-width: 1.5; }
 .jt-app .jar-body {
   position: relative;
