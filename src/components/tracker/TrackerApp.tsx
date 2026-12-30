@@ -378,9 +378,9 @@ export default function TrackerApp() {
 
         <nav className="quick-access jar-dock" aria-label="Quick access">
           <svg className="jar-end jar-box-end" viewBox="0 0 96 120" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M4 34 H36 V28 H96 V92 H36 V86 H4 Z" />
-            <path className="jar-bore" d="M4 42 H32 V78 H4" />
-            <path className="jar-thread" d="M8 48 H28 M8 56 H28 M8 64 H28 M8 72 H28" />
+            <path d="M2 8 H96 V112 H2 Z" />
+            <path className="jar-bore" d="M2 28 H40 V92 H2" />
+            <path className="jar-thread" d="M8 38 H34 M8 48 H34 M8 58 H34 M8 68 H34 M8 78 H34 M8 88 H34" />
           </svg>
           <div className="jar-body">
           {PAGES.map((p) => {
