@@ -17,10 +17,9 @@ export async function GET(
   const doc = await getRunDocumentPdf(id);
   if (!doc?.pdf_bytes) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const bytes = Buffer.from(doc.pdf_bytes);
-  const filename = `${doc.serial}_${doc.title.replace(/\s+/g, "_")}.pdf`.replace(
-    /[^a-zA-Z0-9._-]/g,
-    "_",
-  );
+  const filename = doc.title.toLowerCase().endsWith(".pdf")
+    ? doc.title.replace(/[^a-zA-Z0-9._-]/g, "_")
+    : `${doc.title.replace(/[^a-zA-Z0-9._-]/g, "_")}.pdf`;
   return new NextResponse(bytes, {
     headers: {
       "content-type": "application/pdf",

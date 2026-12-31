@@ -252,3 +252,75 @@
     white-space: nowrap;
   }
 }
+
+.jt-app .quick-access.jar-dock {
+  width: min(100%, 980px);
+  display: grid;
+  grid-template-columns: 3.1rem minmax(0, 1fr) 4.2rem;
+  align-items: center;
+  gap: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  padding: 0.35rem 0.4rem calc(0.4rem + var(--safe-b));
+  min-height: 5.6rem;
+}
+.jt-app .jar-end { width: 100%; height: 3.6rem; display: block; }
+.jt-app .jar-box-end { height: 4.7rem; }
+.jt-app .jar-pin-end { height: 4.35rem; }
+.jt-app .jar-box-end { margin-right: -4px; position: relative; z-index: 1; }
+.jt-app .jar-body { position: relative; z-index: 0; }
+.jt-app .jar-pin-end { margin-left: -3px; }
+.jt-app .jar-end path { fill: #000; stroke: #6f6754; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.jt-app .jar-end .jar-bore { fill: #050505; stroke: #f4ea1c; }
+.jt-app .jar-end .jar-thread { fill: none; stroke: #f4ea1c; stroke-width: 1.5; }
+.jt-app .jar-body {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: #000;
+  border: 2px solid #6f6754;
+  min-height: 4.7rem;
+}
+.jt-app .jar-dock button {
+  min-width: 0;
+  min-height: 4.5rem;
+  border-radius: 0;
+  border: 0;
+  color: #f4f4f4;
+  background: #000;
+}
+.jt-app .jar-dock button + button {
+  border-left: 1px solid #6f6754;
+  box-shadow: inset 1px 0 0 rgba(0, 0, 0, 0.55);
+}
+.jt-app .jar-dock button { color: #c4b44a; background: #000; }
+.jt-app .jar-dock button.on { color: #f4ea1c; background: #000; }
+.jt-app .jar-dock button:disabled { color: #8a8170; opacity: 0.8; }
+.jt-app .jar-dock button strong { font-size: clamp(0.58rem, 1.6vw, 0.78rem); }
+.jt-app .jar-weep {
+  position: absolute;
+  left: 28%;
+  bottom: 0.35rem;
+  width: 0.22rem;
+  height: 0.22rem;
+  border-radius: 50%;
+  background: #050505;
+  box-shadow: 0 0 0 1px #6f6754;
+  pointer-events: none;
+}
+.jt-app .jt-modal-back { z-index: 70; }
+.jt-app .jt-pin-layer .jt-modal-back { z-index: 80; }
+@media (max-width: 640px) {
+  .jt-app .quick-access.jar-dock {
+    grid-template-columns: 2.1rem minmax(0, 1fr) 3.1rem;
+    min-height: 5.1rem;
+  }
+  .jt-app .jar-end { height: 2.8rem; }
+  .jt-app .jar-box-end { height: 4.7rem; }
+  .jt-app .jar-pin-end { height: 4.25rem; }
+  .jt-app .jar-dock button span { display: none; }
+  .jt-app .jar-dock button strong { font-size: 0.56rem; line-height: 1.05; }
+}
+.jt-app { padding-bottom: calc(6.6rem + var(--safe-b)); }

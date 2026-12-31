@@ -106,3 +106,45 @@ export function shareFileStatus() {
     subdomain: process.env.SHAREFILE_SUBDOMAIN?.trim() || "",
   };
 }
+
+export type ShareFileItem = { id: string; name: string };
+
+async function apiGet(path: string): Promise<Response> {
+  const subdomain = process.env.SHAREFILE_SUBDOMAIN!.trim();
+  const token = await getAccessToken();
+  return fetch(`https://${subdomain}.sf-api.com/sf/v3${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+/** List PDF files in the configured ShareFile folder and its immediate subfolders. */
+export async function listShareFilePdfs(): Promise<ShareFileItem[]> {
+  if (!configured()) throw new Error("ShareFile is not configured.");
+  const folderId = process.env.SHAREFILE_FOLDER_ID!.trim();
+  const out: ShareFileItem[] = [];
+
+  async function walk(id: string, depth: number) {
+    const res = await apiGet(`/Items(${encodeURIComponent(id)})/Children`);
+    if (!res.ok) throw new Error(`ShareFile list failed (${res.status})`);
+    const data = (await res.json()) as {
+      value?: { Id?: string; id?: string; FileName?: string; Name?: string; name?: string }[];
+    };
+    for (const item of data.value || []) {
+      const itemId = String(item.Id || item.id || "");
+      const name = String(item.FileName || item.Name || item.name || "");
+      if (!itemId || !name) continue;
+      if (name.toLowerCase().endsWith(".pdf")) out.push({ id: itemId, name });
+      else if (depth < 2 && !name.includes(".")) await walk(itemId, depth + 1);
+    }
+  }
+
+  await walk(folderId, 0);
+  return out;
+}
+
+export async function downloadShareFilePdf(id: string): Promise<Buffer> {
+  if (!configured()) throw new Error("ShareFile is not configured.");
+  const res = await apiGet(`/Items(${encodeURIComponent(id)})/Download`);
+  if (!res.ok) throw new Error(`ShareFile download failed (${res.status})`);
+  return Buffer.from(await res.arrayBuffer());
+}

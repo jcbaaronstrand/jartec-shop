@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { FORM_LABELS, defaultFormFields, type FormKind } from "@/lib/forms";
 import { ROUTE_LOCATIONS, type ShopState } from "@/lib/types";
-import { PHASES, PHASE_NOTES, describeTool, formatTime, locationLabel, type Asset, type Phase } from "@/lib/tracker";
+import { PHASES, PHASE_NOTES, describeTool, formatTime, isNitrogenAccelerator, locationLabel, type Asset, type Phase } from "@/lib/tracker";
 import { ApiError, Empty, LocationSelect, Modal, actionLabel, api, post, useTracker } from "./common";
 import type { TrackerUser } from "@/lib/tracker";
 
@@ -13,7 +13,7 @@ export function ToolDetail({ id, onClose }: { id: string; onClose: () => void })
   if (!a) {
     return <Modal title="Tool" onClose={onClose}><Empty>This tool is no longer in inventory.</Empty></Modal>;
   }
-  return <Detail key={`${a.id}-${a.updatedAt}`} a={a} onClose={onClose} staff={staff} act={act} startTicket={startTicket} openParts={openParts} />;
+  return <Detail key={a.id} a={a} onClose={onClose} staff={staff} act={act} startTicket={startTicket} openParts={openParts} />;
 }
 
 function Detail({ a, onClose, staff, act, startTicket, openParts }: {
@@ -111,6 +111,7 @@ function Detail({ a, onClose, staff, act, startTicket, openParts }: {
             </button>
             <button type="button" className="jt-btn" onClick={() => { onClose(); openParts(a.serial); }}>Parts / Seals</button>
           </div>
+          {(a.phase === "TEST" || a.phase === "BUILD" || a.test.recordedAt) ? <TestPanel a={a} /> : null}
           <ToolForms a={a} />
         </>
       ) : null}
@@ -128,6 +129,54 @@ function Detail({ a, onClose, staff, act, startTicket, openParts }: {
         </section>
       ) : null}
     </Modal>
+  );
+}
+
+function TestPanel({ a }: { a: Asset }) {
+  const { act } = useTracker();
+  const [issues, setIssues] = useState(a.test.issues);
+  const [viscosity, setViscosity] = useState(a.test.viscosity);
+  const [results, setResults] = useState(a.test.results);
+  const [nitrogenResult, setNitrogenResult] = useState(a.test.nitrogenResult);
+  const [nitrogenUsed, setNitrogenUsed] = useState(a.test.nitrogenUsed);
+  const nitrogen = isNitrogenAccelerator(a.code);
+
+  return (
+    <section className="jt-inner">
+      <h3>Test results</h3>
+      <p className="jt-muted">
+        Review any redress issues and record oil viscosity for this tool&apos;s condition ({a.condition}).
+      </p>
+      <div className="jt-stack jt-top">
+        <label>Redress issues
+          <textarea rows={2} value={issues} onChange={(e) => setIssues(e.target.value)} placeholder="Issues found during redress" />
+        </label>
+        <label>Oil viscosity suggestion
+          <input value={viscosity} onChange={(e) => setViscosity(e.target.value)} placeholder="Suggested viscosity for this tool condition" />
+        </label>
+        <label>Manual test results
+          <textarea rows={2} value={results} onChange={(e) => setResults(e.target.value)} placeholder="Enter results if an issue arises" />
+        </label>
+        {nitrogen ? (
+          <div className="jt-fields">
+            <label>Nitrogen test result
+              <input value={nitrogenResult} onChange={(e) => setNitrogenResult(e.target.value)} />
+            </label>
+            <label>Estimated nitrogen used
+              <input value={nitrogenUsed} onChange={(e) => setNitrogenUsed(e.target.value)} inputMode="decimal" />
+            </label>
+          </div>
+        ) : null}
+        {a.test.recordedBy ? <small>Last recorded by {a.test.recordedBy} · {formatTime(a.test.recordedAt)}</small> : null}
+        <div>
+          <button type="button" className="jt-btn primary" onClick={() => void act({
+            action: "save_test",
+            id: a.id,
+            test: { issues, viscosity, results, nitrogenResult, nitrogenUsed },
+          })}>Save test results</button>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -172,6 +221,32 @@ function ToolForms({ a }: { a: Asset }) {
     <details className="jt-inner">
       <summary>Forms, documents, and runs</summary>
       <div className="jt-stack jt-top">
+        <p className="jt-muted">
+          PDFs are saved under this asset number, for example {a.serial}-12.29.26-TQ.
+          Suffixes: IN inspection, Q quality, TQ torque, JT jar test, JTD jar test down, JTU jar test up.
+        </p>
+        <label>Upload torque, test, inspection, or quality PDFs
+          <input type="file" accept="application/pdf" multiple disabled={busy} onChange={(e) => {
+            const files = Array.from(e.target.files || []);
+            e.target.value = "";
+            if (!files.length) return;
+            void perform((pin) => {
+              const form = new FormData();
+              form.set("pin", pin || "");
+              form.set("jarId", a.id);
+              for (const file of files) form.append("files", file);
+              return api("/api/forms/documents", { method: "POST", body: form });
+            });
+          }} />
+        </label>
+        <div>
+          <button type="button" className="jt-btn" disabled={busy} onClick={() => void perform((pin) =>
+            api("/api/forms/documents", {
+              method: "POST",
+              body: JSON.stringify({ action: "sync", pin: pin || "" }),
+            }))}>Pull PDFs from ShareFile</button>
+          {error ? <p className="error" role="alert">{error}</p> : null}
+        </div>
         <label>Upload NOV tester PDF
           <input type="file" accept="application/pdf" disabled={busy} onChange={(e) => {
             const file = e.target.files?.[0];

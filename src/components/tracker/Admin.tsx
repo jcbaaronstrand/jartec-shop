@@ -14,15 +14,15 @@ export function Admin() {
     data.legacyGuestRequests.filter((a) => a.status === "pending").length;
   return (
     <>
-      <div className="jt-subnav" role="tablist" aria-label="ADMIN ASSET">
+      <div className="jt-subnav" role="tablist" aria-label="ASSET ADMIN">
         <button type="button" role="tab" aria-selected={view === "assets"} className={view === "assets" ? "active" : ""} onClick={() => setView("assets")}>
-          ASSETRAK{pending ? ` (${pending})` : ""}
+          TRAK{pending ? ` (${pending})` : ""}
         </button>
         <button type="button" role="tab" aria-selected={view === "audit"} className={view === "audit" ? "active" : ""} onClick={() => setView("audit")}>
           Audit log
         </button>
       </div>
-      {view === "assets" ? <Assetrak /> : <AuditLog />}
+      {view === "assets" ? <Trak /> : <AuditLog />}
     </>
   );
 }
@@ -85,7 +85,7 @@ export function Approvals() {
   );
 }
 
-function Assetrak() {
+function Trak() {
   const { data, act } = useTracker();
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<Asset | "new" | null>(null);
@@ -105,7 +105,7 @@ function Assetrak() {
       <Approvals />
       <section className="jt-card">
         <div className="jt-row between">
-          <h2>ASSETRAK</h2>
+          <h2>TRAK</h2>
           <div className="jt-row">
             <a className="jt-btn" href="/api/export">Export CSV</a>
             <button type="button" className="jt-btn primary" onClick={() => setEditing("new")}>Add asset</button>

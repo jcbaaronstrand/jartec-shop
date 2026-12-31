@@ -143,7 +143,32 @@ export type Asset = ToolSpec & {
   purchaseOrder: string;
   purchaseDate: string;
   purchaseCost: string;
+  test: TestRecord;
 };
+
+export type TestRecord = {
+  issues: string;
+  viscosity: string;
+  results: string;
+  nitrogenResult: string;
+  nitrogenUsed: string;
+  recordedBy: string;
+  recordedAt: string;
+};
+
+export const EMPTY_TEST: TestRecord = {
+  issues: "",
+  viscosity: "",
+  results: "",
+  nitrogenResult: "",
+  nitrogenUsed: "",
+  recordedBy: "",
+  recordedAt: "",
+};
+
+export function isNitrogenAccelerator(code: string): boolean {
+  return code === "HA";
+}
 
 export type TrackerUser = { id: string; name: string; role: Role };
 

@@ -3,6 +3,7 @@ import { readLimitedJson } from "@/lib/requestLimits";
 import { getSession } from "@/lib/auth";
 import { verifyActionPin, withActorCookie } from "@/lib/actionPin";
 import { FORM_LABELS, defaultFormFields, isFormKind } from "@/lib/forms";
+import { docFileName, FORM_SUFFIX } from "@/lib/docNames";
 import { generateFormPdf } from "@/lib/pdfForms";
 import { shareFileStatus, uploadPdfToShareFile } from "@/lib/sharefile";
 import {
@@ -91,7 +92,7 @@ export async function POST(request: Request) {
     let sharefileNote = "";
     if (body.uploadShareFile !== false) {
       const up = await uploadPdfToShareFile({
-        filename: `${jar.serial}_${kindRaw}.pdf`,
+        filename: `${docFileName(jar.serial, new Date(), FORM_SUFFIX[kindRaw])}.pdf`,
         bytes: pdf,
       });
       if (up.ok) {
@@ -108,7 +109,7 @@ export async function POST(request: Request) {
       jarId: jar.id,
       serial: jar.serial,
       formKind: kindRaw,
-      title: FORM_LABELS[kindRaw],
+      title: docFileName(jar.serial, new Date(), FORM_SUFFIX[kindRaw]),
       formData: fields,
       pdfBytes: pdf,
       createdBy: session.name,

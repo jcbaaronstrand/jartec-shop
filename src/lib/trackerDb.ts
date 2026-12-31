@@ -28,6 +28,9 @@ import {
   type ToolSpec,
   type TrackerData,
   type TrackerTicket,
+  EMPTY_TEST,
+  isNitrogenAccelerator,
+  type TestRecord,
 } from "./tracker";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -134,6 +137,7 @@ function mapAsset(r: Row): Asset {
     purchaseOrder: t.purchaseOrder || "",
     purchaseDate: t.purchaseDate || "",
     purchaseCost: t.purchaseCost || "",
+    test: { ...EMPTY_TEST, ...(t.test && typeof t.test === "object" ? t.test : {}) },
   };
 }
 
@@ -164,6 +168,7 @@ async function saveAsset(q: Query, a: Asset, user: SessionUser) {
     purchaseOrder: a.purchaseOrder,
     purchaseDate: a.purchaseDate,
     purchaseCost: a.purchaseCost,
+    test: a.test || { ...EMPTY_TEST },
   };
   await q(
     `insert into jars
@@ -221,6 +226,7 @@ function newAsset(spec: ToolSpec): Asset {
     purchaseOrder: "",
     purchaseDate: "",
     purchaseCost: "",
+    test: { ...EMPTY_TEST },
   };
 }
 
@@ -235,7 +241,7 @@ function specFrom(raw: unknown, assets: Asset[]): { spec: ToolSpec; existing?: A
   if (existing) {
     if (parsed?.code && parsed.code !== code) fail(`${input}: the abbreviation does not match the asset number.`);
     if (existing.code && code !== existing.code) {
-      fail(`${existing.serial} is registered as ${existing.code}. An admin can change its tool type in ASSETRAK.`);
+      fail(`${existing.serial} is registered as ${existing.code}. An admin can change its tool type in TRAK.`);
     }
     // Keep existing identifiers so historical runs, documents, and parts remain linked.
     serial = existing.serial;
@@ -601,6 +607,40 @@ export async function trackerAction(user: SessionUser, body: Row): Promise<Row> 
       return { message: `${a.serial} updated.` };
     }
 
+
+    if (action === "save_test") {
+      requireStaff(user);
+      const a = await getAsset(q, body.id);
+      if (a.location === "IN-FIELD") fail("This tool is in the field. Create an incoming ticket before recording test results.");
+      const raw = obj(body.test);
+      const test: TestRecord = {
+        issues: text(raw.issues, 2000),
+        viscosity: text(raw.viscosity, 500),
+        results: text(raw.results, 2000),
+        nitrogenResult: text(raw.nitrogenResult, 200),
+        nitrogenUsed: text(raw.nitrogenUsed, 100),
+        recordedBy: user.name,
+        recordedAt: new Date().toISOString(),
+      };
+      if (!test.issues && !test.viscosity && !test.results && !test.nitrogenResult && !test.nitrogenUsed) {
+        fail("Enter a test result, redress issue, or viscosity note.");
+      }
+      if (test.nitrogenUsed && (!Number.isFinite(Number(test.nitrogenUsed)) || Number(test.nitrogenUsed) < 0)) {
+        fail("Enter the estimated nitrogen used as a number.");
+      }
+      if (!isNitrogenAccelerator(a.code)) {
+        test.nitrogenResult = "";
+        test.nitrogenUsed = "";
+      }
+      a.test = test;
+      await saveAsset(q, a, user);
+      const nitrogen = isNitrogenAccelerator(a.code)
+        ? ` · nitrogen ${test.nitrogenResult || "—"} · estimated use ${test.nitrogenUsed || "—"}`
+        : "";
+      await audit(q, user, "save_test", `${a.serial}: test results recorded${nitrogen}`, a.serial);
+      return { message: `${a.serial} test results saved.` };
+    }
+
     if (action === "priority") {
       requireStaff(user);
       const a = await getAsset(q, body.id);
@@ -861,7 +901,7 @@ export async function trackerData(user: SessionUser): Promise<TrackerData> {
   } else {
     const rows = await sql<Row>(
       `select id, at, actor, action, detail, serial from audit_log
-       where action in ('incoming_ticket','outgoing_ticket','move_tool','set_priority','create_asset','edit_asset','delete_asset','save_ticket','move_jars','advance_jars','set_bay','ship_ready','update_jar_status')
+       where action in ('incoming_ticket','outgoing_ticket','move_tool','set_priority','create_asset','edit_asset','delete_asset','save_ticket','move_jars','advance_jars','set_bay','ship_ready','update_jar_status','save_test','attach_pdf')
        order by at desc limit 200`,
     );
     activity = rows.map((r) => ({
@@ -921,7 +961,7 @@ export async function applyLegacyGuestTicket(user: SessionUser, payload: Row): P
       if (!existing) {
         // Legacy guest tickets did not collect the new tool specifications.
         // Keep unknown tools pending until an admin registers them.
-        fail(`${serial} is not registered. Add it in ASSETRAK before approving this earlier guest ticket.`, 409);
+        fail(`${serial} is not registered. Add it in TRAK before approving this earlier guest ticket.`, 409);
       }
       const item: TicketItem = {
         spec: {
