@@ -272,15 +272,15 @@
 .jt-app .jar-box-end { margin-right: -4px; position: relative; z-index: 1; }
 .jt-app .jar-body { position: relative; z-index: 0; }
 .jt-app .jar-pin-end { margin-left: -3px; }
-.jt-app .jar-end path { fill: #000; stroke: rgba(244, 234, 28, 0.85); stroke-width: 2; vector-effect: non-scaling-stroke; }
-.jt-app .jar-end .jar-bore { fill: #050505; stroke: rgba(244, 234, 28, 0.85); }
-.jt-app .jar-end .jar-thread { fill: none; stroke: rgba(244, 234, 28, 0.75); stroke-width: 1.5; }
+.jt-app .jar-end path { fill: #000; stroke: #6f6754; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.jt-app .jar-end .jar-bore { fill: #050505; stroke: #f4ea1c; }
+.jt-app .jar-end .jar-thread { fill: none; stroke: #f4ea1c; stroke-width: 1.5; }
 .jt-app .jar-body {
   position: relative;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   background: #000;
-  border: 2px solid rgba(244, 234, 28, 0.85);
+  border: 2px solid #6f6754;
   min-height: 4.7rem;
 }
 .jt-app .jar-dock button {
@@ -292,11 +292,12 @@
   background: #000;
 }
 .jt-app .jar-dock button + button {
-  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  border-left: 1px solid #6f6754;
   box-shadow: inset 1px 0 0 rgba(0, 0, 0, 0.55);
 }
-.jt-app .jar-dock button.on { color: #f4ea1c; background: transparent; }
-.jt-app .jar-dock button:disabled { color: #9aa0a6; opacity: 0.75; }
+.jt-app .jar-dock button,
+.jt-app .jar-dock button.on { color: #f4ea1c; background: #000; }
+.jt-app .jar-dock button:disabled { color: #8a8170; opacity: 0.8; }
 .jt-app .jar-dock button strong { font-size: clamp(0.58rem, 1.6vw, 0.78rem); }
 .jt-app .jar-weep {
   position: absolute;
